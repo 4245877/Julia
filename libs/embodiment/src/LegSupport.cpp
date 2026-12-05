@@ -136,12 +136,13 @@ namespace julia::embodiment
     }
     std::array<SoleContact,2> calibrateSoleContacts(const BodyRigBinding& b)
     {
-        if (!b.profile().name.starts_with("Raphtalia_prepared/")) throw std::invalid_argument("Shoe calibration requires audited Raphtalia profile");
+        if (!b.profile().supportsPlantedStance) throw std::invalid_argument("Shoe calibration requires a planted-stance profile");
         std::array<SoleContact,2> result;
         for (unsigned s=0;s<2;++s) {
             const auto foot=b.jointNode(s==0 ? JointId::LeftAnkle:JointId::RightAnkle);
             std::vector<glm::vec3> points;
             const auto e=std::find_if(b.profile().effectors.begin(),b.profile().effectors.end(),[&](const auto& f) { return f.id==sole(s); });
+            if (e==b.profile().effectors.end()) throw std::invalid_argument("Leg has no sole effector");
             const auto toSole=glm::inverse(e->frameInBodyBind)*b.profile().bodyFromResource;
             float minimum=1e6f;
             for (const auto& mesh:b.asset().meshes()) for (const auto& v:mesh.vertices) {

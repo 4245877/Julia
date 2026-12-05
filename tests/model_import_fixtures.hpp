@@ -10,7 +10,7 @@
 namespace model_fixture
 {
     std::filesystem::path writeInstancedSkin(const std::filesystem::path& directory, bool singular = false,
-        bool animated = false)
+        bool animated = false, bool rigidAttachment = false)
     {
         // Assbin preserves exact offset matrices, unlike exporters that may
         // reconstruct skeletons. The same aiMesh is referenced by two nodes.
@@ -55,6 +55,38 @@ namespace model_fixture
         bone.mNumWeights = 3;
         bone.mWeights = new aiVertexWeight[3]{{0, 1.0f}, {1, 1.0f}, {2, 1.0f}};
 
+        if (rigidAttachment)
+        {
+            joint->mNumChildren = 1;
+            auto* socket = new aiNode{"socket"};
+            joint->mChildren = new aiNode*[1]{socket};
+            socket->mParent = joint;
+            socket->mTransformation.c4 = .5f;
+            socket->mNumChildren = 1;
+            auto* attachment = new aiNode{"attachment"};
+            socket->mChildren = new aiNode*[1]{attachment};
+            attachment->mParent = socket;
+            attachment->mTransformation.a4 = .2f;
+            attachment->mNumMeshes = 1;
+            attachment->mMeshes = new unsigned int[1]{1};
+            // The same rigid mesh on the scene root stays independent of the joint.
+            scene.mRootNode->mNumMeshes = 1;
+            scene.mRootNode->mMeshes = new unsigned int[1]{1};
+            delete[] scene.mMeshes;
+            scene.mNumMeshes = 2;
+            scene.mMeshes = new aiMesh*[2]{&mesh, new aiMesh};
+            auto& rigid = *scene.mMeshes[1];
+            rigid.mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
+            rigid.mNumVertices = 3;
+            rigid.mVertices = new aiVector3D[3]{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+            rigid.mTextureCoords[0] = new aiVector3D[3]{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+            rigid.mNumUVComponents[0] = 2;
+            rigid.mNumFaces = 1;
+            rigid.mFaces = new aiFace[1];
+            rigid.mFaces[0].mNumIndices = 3;
+            rigid.mFaces[0].mIndices = new unsigned int[3]{0, 1, 2};
+        }
+
         scene.mNumMaterials = 1;
         scene.mMaterials = new aiMaterial*[1]{new aiMaterial};
         const aiString textureName{"*0"};
@@ -86,7 +118,8 @@ namespace model_fixture
             channel.mNumScalingKeys = 1;
             channel.mScalingKeys = new aiVectorKey[1]{{0,{1,1,1}}};
         }
-        const auto path = directory / (singular ? "singular.assbin" : animated ? "animated_skin.assbin" : "instanced_skin.assbin");
+        const auto path = directory / (rigidAttachment ? "rigid_attachment.assbin" :
+            singular ? "singular.assbin" : animated ? "animated_skin.assbin" : "instanced_skin.assbin");
         Assimp::Exporter exporter;
         if (exporter.Export(&scene, "assbin", path.string()) != AI_SUCCESS)
             throw std::runtime_error(exporter.GetErrorString());

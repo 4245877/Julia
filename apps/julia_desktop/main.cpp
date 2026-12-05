@@ -1090,7 +1090,9 @@ int main(int argc, char** argv)
         if (texturedMeshes == 0)
             std::cerr << "Material diagnostic: this asset has no assigned images; using imported diffuse values.\n";
         std::unique_ptr<julia::desktop::BodyDiagnostics> bodyDiagnostics;
-        const auto bodyProfile=julia::embodiment::raphtaliaBodyProfile();
+        auto bodyProfile=julia::embodiment::raphtaliaV9BodyProfile();
+        if (bodyProfile.rigFingerprint!=julia::embodiment::bodyRigFingerprint(*asset))
+            bodyProfile=julia::embodiment::raphtaliaBodyProfile();
         const auto bodyIssues=julia::embodiment::validateBodyProfile(bodyProfile,*asset);
         julia::embodiment::BodyInstance body{1,asset,bodyIssues.empty() ? &bodyProfile:nullptr,!noEyes};
         julia::runtime::FixedStepScheduler scheduler;
@@ -1110,9 +1112,11 @@ int main(int argc, char** argv)
         const auto& player=legacyPlayer ? *legacyPlayer:body.player();
         const auto& eyes=legacyEyes ? *legacyEyes:body.eyes();
         const auto* bodyControl=body.control();
+        const bool handInteraction=bodyControl && bodyProfile.supportsHandInteraction;
         std::cout << "Procedural eyes: " << (eyes.available() ? "ready (188 baked eyelid bones)" : "unavailable for this rig") << '\n';
         if (bodyIssues.empty())
         {
+            std::cout << "Body profile: " << bodyProfile.name << '\n';
             if (!legacyVerification) {
                 bodyDiagnostics=std::make_unique<julia::desktop::BodyDiagnostics>(body);
                 bodyDiagnostics->overlay=!idle && !readySphereDemo && !readyCubeDemo && !sceneVerification;
@@ -1166,13 +1170,13 @@ int main(int argc, char** argv)
 
         std::optional<julia::app::ReadySphereDemo> readySphere;
         if (readySphereDemo) {
-            if (!bodyControl) throw std::runtime_error("--ready-sphere-demo requires calibrated Raphtalia");
+            if (!handInteraction) throw std::runtime_error("--ready-sphere-demo requires calibrated hands");
             readySphere.emplace();
             std::cout << "Ready sphere: three left-hand cycles. Pause freezes simulation; Ctrl+Delete cancels the current interaction.\n";
         }
         std::optional<julia::app::ReadyCubeDemo> readyCube;
         if (readyCubeDemo) {
-            if (!bodyControl) throw std::runtime_error("--ready-cube-demo requires calibrated Raphtalia");
+            if (!handInteraction) throw std::runtime_error("--ready-cube-demo requires calibrated hands");
             readyCube.emplace();
             std::cout << "Ready cube: three left-hand cycles. Pause freezes simulation. Ctrl+Delete cancels; Enter recovers a resting hold.\n";
         }
@@ -1221,7 +1225,9 @@ int main(int argc, char** argv)
                 throw std::runtime_error(body.results().front().reason.empty() ?
                     "Idle stance failed its first simulation tick" : body.results().front().reason);
             bodyDisplay = body.display(1);
-            std::cout << "Idle: Space settles/resumes, O opens/relaxes both hands, Pause freezes simulation, F5 shows the foot anchors.\n";
+            std::cout << "Idle: Space settles/resumes, Pause freezes simulation, F5 shows the foot anchors.";
+            if (handInteraction) std::cout << " O opens/relaxes both hands.";
+            std::cout << '\n';
         }
         windowState.applyCamera();
 

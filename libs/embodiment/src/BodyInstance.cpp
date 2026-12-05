@@ -52,8 +52,9 @@ namespace julia::embodiment
             reach_ = std::make_unique<ArmReach>(*control_);
             reach_->contextValid=[this](std::size_t side) { return contextMatches(side); };
             player_.setBodyControl(control_.get());
-            if (profile->name.starts_with("Raphtalia_prepared/")) {
+            if (profile->supportsPlantedStance)
                 support_=std::make_unique<LegSupport>(*control_);
+            if (profile->supportsHandInteraction) {
                 interaction_=std::make_unique<HandInteraction>(id_,*control_,*reach_);
                 interaction_->geometryChanged=[this] { rebuildCollision(); };
                 interaction_->validateRest=[this](ArmSide arm,CollisionContext context) { return interactionRest(arm,std::move(context)); };
@@ -383,16 +384,16 @@ namespace julia::embodiment
                     throw std::invalid_argument("Reach requires completed alignment and stationary, valid two-support Holding");
             if constexpr (std::is_same_v<T,StartIdle>)
             {
+                const bool handBusy=interaction_ && (interaction_->object() || interaction_->locked());
                 if (!support_ || idle_ || support_->enabled() || control_->enabled() ||
-                    player_.state()!=PlaybackState::Stopped || environmentScene_ || interaction_->object() ||
-                    interaction_->locked() || reach_->anyActive())
+                    player_.state()!=PlaybackState::Stopped || environmentScene_ || handBusy || reach_->anyActive())
                     throw std::invalid_argument("Idle startup requires the calibrated Raphtalia bind pose and an empty scene");
                 auto mode=std::make_unique<BodyIdle>(*control_,root_);
                 support_->plant(mode->proposed(),matrix(root_),matrix(mode->root()));
                 idle_=std::move(mode);
                 control_->setEnabled(true);
                 // The application rest pose of both hands; the bind pose remains for skinning.
-                interaction_->hand.setRelaxed(true);
+                if (interaction_) interaction_->hand.setRelaxed(true);
                 commitIdlePose();
                 rebuildCollision();
                 invalidatePath("Idle stance planted");
@@ -402,12 +403,13 @@ namespace julia::embodiment
             {
                 if (!idle_ || idle_->observation().phase==IdlePhase::Fault)
                     throw std::invalid_argument("Active Idle controller required");
-                if (!value.ready && (reach_->anyActive() || interaction_->locked() || interaction_->object()))
+                const bool handBusy=interaction_ && (interaction_->object() || interaction_->locked());
+                if (!value.ready && (reach_->anyActive() || handBusy))
                     throw std::invalid_argument("Idle resume requires resting arms and an empty scene");
                 if (value.lookAt && !finite(*value.lookAt)) throw std::invalid_argument("Invalid Ready look point");
                 const auto from=idle_->observation().phase;
                 idle_->requestStance(value,*control_,root_);
-                if (from==IdlePhase::Ready && idle_->observation().phase==IdlePhase::Resuming) {
+                if (interaction_ && from==IdlePhase::Ready && idle_->observation().phase==IdlePhase::Resuming) {
                     interaction_->hand.fadeOut(ArmSide::Left);
                     interaction_->hand.fadeOut(ArmSide::Right);
                 }
@@ -416,6 +418,7 @@ namespace julia::embodiment
             }
             else if constexpr (std::is_same_v<T,SetIdleHands>)
             {
+                if (!interaction_) throw std::invalid_argument("Hand profile unavailable for this rig");
                 const auto phase=idle_ ? idle_->observation().phase:IdlePhase::Disabled;
                 if (phase!=IdlePhase::Idle && phase!=IdlePhase::Resuming)
                     throw std::invalid_argument("Idle hands require moving Idle");

@@ -36,7 +36,7 @@ namespace julia::embodiment
         NodeLink node;
         glm::mat4 frameInBodyBind{1}; // Proper rigid frame, metres; never imported TRS.
         std::vector<JointCoordinate> coordinates; // Intrinsic ordered product R0*R1*R2.
-        NodeLink segmentEnd;
+        NodeLink segmentEnd; // Empty for a terminal segment with no descendant landmark.
     };
     struct TwistFollower
     {
@@ -59,12 +59,15 @@ namespace julia::embodiment
         std::vector<JointDefinition> joints;
         std::vector<TwistFollower> followers;
         std::vector<EffectorDefinition> effectors;
+        bool supportsPlantedStance = false;
+        bool supportsHandInteraction = false;
     };
     enum class BindingError { MissingNode, AmbiguousNode, WrongParent, InvalidProfile, IncompatibleRig };
     struct BindingIssue { BindingError code{}; std::string message; };
     std::uint64_t bodyRigFingerprint(const model::ModelAsset& asset);
     std::vector<BindingIssue> validateBodyProfile(const BodyProfile& profile, const model::ModelAsset& asset);
     BodyProfile raphtaliaBodyProfile();
+    BodyProfile raphtaliaV9BodyProfile();
 
     // Immutable calibration resolved against one immutable asset. Must outlive controls.
     class BodyRigBinding

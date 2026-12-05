@@ -58,6 +58,23 @@ namespace
         JULIA_CHECK(!unsupported.available());
         JULIA_CHECK(rejects([&] { ModelImporter::loadFromFile(writeInstancedSkin(directory,true)); }));
 
+        const auto rig = ModelImporter::loadFromFile(writeInstancedSkin(directory, false, true, true));
+        JULIA_CHECK(rig->meshCount() == 4 && rig->boneCount() == 3);
+        for (const auto& vertex : rig->meshes()[0].vertices)
+            JULIA_CHECK(vertex.boneWeights == glm::vec4(0));
+        const auto& attachment = rig->meshes()[1];
+        const int attachmentBinding = attachment.vertices[0].boneIds[0];
+        JULIA_CHECK(attachmentBinding >= 0);
+        const auto attachmentNode = rig->bones().at(attachmentBinding).nodeIndex;
+        JULIA_CHECK(rig->nodes()[attachmentNode].name == "attachment");
+        for (const auto& vertex : attachment.vertices)
+            JULIA_CHECK(vertex.boneIds[0] == attachmentBinding && vertex.boneWeights == glm::vec4(1,0,0,0));
+        JULIA_CHECK(close(rig->skinningMatrices().at(attachmentBinding), glm::mat4{1}));
+        embodiment::AnimationPlayer attachedPlayer(*rig);
+        attachedPlayer.seek(1);
+        JULIA_CHECK(close(rig->skinningMatrices(attachedPlayer.localTransforms()).at(attachmentBinding),
+            glm::translate(glm::mat4{1}, glm::vec3{.5f,0,0})));
+
         const auto gltf = ModelImporter::loadFromFile(writeGltf(directory));
         JULIA_CHECK(gltf->meshCount() == 3);
         JULIA_CHECK(gltf->meshes()[0].material.alphaMode == model::AlphaMode::Opaque);

@@ -41,6 +41,7 @@ namespace julia::model_import
             std::unordered_map<std::string, std::vector<std::uint32_t>> boneNameToIndices;
             std::unordered_map<const aiNode*, std::uint32_t> nodeToIndex;
             std::unordered_map<std::string, std::vector<std::uint32_t>> nodeNameToIndices;
+            std::vector<bool> skinNodes;
 
             std::filesystem::path modelDirectory;
             std::filesystem::path texturesDirectory;
@@ -612,10 +613,43 @@ namespace julia::model_import
             return result;
         }
 
+        std::uint32_t resolveBoneNode(const aiBone& bone, const LoadContext& context)
+        {
+#ifndef ASSIMP_BUILD_NO_ARMATUREPOPULATE_PROCESS
+            if (bone.mNode)
+            {
+                const auto node = context.nodeToIndex.find(bone.mNode);
+                if (node != context.nodeToIndex.end()) return node->second;
+            }
+#endif
+            const auto nodes = context.nodeNameToIndices.find(bone.mName.C_Str());
+            if (nodes == context.nodeNameToIndices.end() || nodes->second.size() != 1)
+                throw std::runtime_error("Bone has no unique corresponding model node: " +
+                    std::string{bone.mName.C_Str()});
+            return nodes->second.front();
+        }
+
+        std::uint32_t skinBinding(const std::string& name, std::uint32_t node,
+            const glm::mat4& offset, LoadContext& context)
+        {
+            if (!finite(offset))
+                throw std::runtime_error("Bone has a non-finite offset matrix: " + name);
+            auto& candidates = context.boneNameToIndices[name];
+            for (const auto index : candidates)
+            {
+                const auto& existing = context.model.bones()[index];
+                if (existing.nodeIndex == node && equivalent(existing.offsetMatrix, offset)) return index;
+            }
+            const auto index = context.model.addBone({name, offset, node});
+            candidates.push_back(index);
+            return index;
+        }
+
         Mesh processMesh(
             const aiScene* scene,
             const aiMesh* mesh,
-            const glm::mat4& globalTransform,
+            std::uint32_t meshNode,
+            bool rigidAttachment,
             LoadContext& context
         )
         {
@@ -624,6 +658,7 @@ namespace julia::model_import
 
             if (!mesh || !mesh->HasPositions())
                 throw std::runtime_error("Model mesh contains no positions");
+            const auto& globalTransform = context.model.nodes()[meshNode].globalBindTransform;
             const double determinant = glm::determinant(glm::dmat3{globalTransform});
             const glm::mat4 inverseTransform{glm::inverse(glm::dmat4{globalTransform})};
             if (!finite(globalTransform) || !std::isfinite(determinant) || determinant == 0.0f ||
@@ -717,53 +752,10 @@ namespace julia::model_import
                 const aiBone* bone = mesh->mBones[boneIndex];
                 const std::string boneName = bone->mName.C_Str();
 
-                std::uint32_t finalBoneIndex = 0;
-
-                std::uint32_t boneNode = NoModelNode;
-#ifndef ASSIMP_BUILD_NO_ARMATUREPOPULATE_PROCESS
-                if (bone->mNode)
-                {
-                    const auto node = context.nodeToIndex.find(bone->mNode);
-                    if (node != context.nodeToIndex.end()) boneNode = node->second;
-                }
-#endif
-                if (boneNode == NoModelNode)
-                {
-                    const auto nodes = context.nodeNameToIndices.find(boneName);
-                    if (nodes == context.nodeNameToIndices.end() || nodes->second.size() != 1)
-                        throw std::runtime_error("Bone has no unique corresponding model node: " + boneName);
-                    boneNode = nodes->second.front();
-                }
-                const glm::mat4 adjustedOffset = toGlm(bone->mOffsetMatrix) * inverseTransform;
-                if (!finite(adjustedOffset))
-                    throw std::runtime_error("Bone has a non-finite offset matrix: " + boneName);
-                auto& candidates = context.boneNameToIndices[boneName];
-                const auto existingBone = std::find_if(candidates.begin(), candidates.end(), [&](std::uint32_t index) {
-                    const auto& existing = context.model.bones()[index];
-                    return existing.nodeIndex == boneNode && equivalent(existing.offsetMatrix, adjustedOffset);
-                });
-                if (existingBone != candidates.end()) finalBoneIndex = *existingBone;
-                else
-                {
-                    SkinBinding boneInfo{};
-                    boneInfo.name = boneName;
-                    boneInfo.nodeIndex = boneNode;
-
-                    // We bake the node's globalTransform into vertex positions
-                    // (see above), but the Assimp offset matrix expects vertices
-                    // in the mesh's original local space. Compose it with the
-                    // inverse transform so that later skinning,
-                    //   boneMatrix * offset' * bakedPos
-                    //     == boneMatrix * offset * (G^-1 * G * localPos)
-                    //     == boneMatrix * offset * localPos,
-                    // reproduces the correct result. One skeleton node may have
-                    // multiple palette entries when mesh instances require
-                    // different adjusted offsets; names alone are not a key.
-                    boneInfo.offsetMatrix = adjustedOffset;
-
-                    finalBoneIndex = context.model.addBone(std::move(boneInfo));
-                    candidates.push_back(finalBoneIndex);
-                }
+                // Assimp's offset expects mesh-local vertices. Undo the baked
+                // global transform before applying it. Offsets can vary by instance.
+                const auto finalBoneIndex = skinBinding(boneName, resolveBoneNode(*bone, context),
+                    toGlm(bone->mOffsetMatrix) * inverseTransform, context);
 
                 for (unsigned int weightIndex = 0; weightIndex < bone->mNumWeights; ++weightIndex)
                 {
@@ -780,6 +772,15 @@ namespace julia::model_import
                         weight.mWeight
                     );
                 }
+            }
+
+            if (rigidAttachment && !mesh->HasBones())
+            {
+                // Keep the mesh node's pivot and inherit its parent's motion.
+                const auto& name = context.model.nodes()[meshNode].name;
+                const auto binding = static_cast<int>(skinBinding(name, meshNode, inverseTransform, context));
+                for (auto& vertex : vertices)
+                    addBoneInfluence(vertex, binding, 1.0f);
             }
 
             for (auto& vertex : vertices)
@@ -817,10 +818,18 @@ namespace julia::model_import
                 registerNodes(node->mChildren[i], index, context);
         }
 
-        void processNode(const aiScene* scene, const aiNode* node, LoadContext& context)
+        bool importMesh(const aiMesh& mesh, const LoadContext& context)
         {
-            const glm::mat4& nodeTransform =
-                context.model.nodes()[context.nodeToIndex.at(node)].globalBindTransform;
+            // The cuffs have their own nodes and meshes in this export.
+            return (mesh.mPrimitiveTypes & aiPrimitiveType_TRIANGLE) != 0 && mesh.mNumFaces != 0 &&
+                !(context.omitPreparedGloves && std::string_view{mesh.mName.C_Str()} == "long_gloves_tex_glove_0");
+        }
+
+        void processNode(const aiScene* scene, const aiNode* node, LoadContext& context,
+            bool rigidAttachment = false)
+        {
+            const auto meshNode = context.nodeToIndex.at(node);
+            rigidAttachment = rigidAttachment || context.skinNodes[meshNode];
 
             for (unsigned int i = 0; i < node->mNumMeshes; ++i)
             {
@@ -829,24 +838,16 @@ namespace julia::model_import
                     throw std::runtime_error("Model node references an invalid mesh");
                 const aiMesh* mesh = scene->mMeshes[meshIndex];
 
-                if ((mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) == 0 || mesh->mNumFaces == 0)
-                    continue;
-                // The cuffs have their own nodes and meshes in this export.
-                if (context.omitPreparedGloves && std::string_view{mesh->mName.C_Str()} == "long_gloves_tex_glove_0")
-                    continue;
+                if (!importMesh(*mesh, context)) continue;
 
                 context.model.addMesh(
-                    processMesh(scene, mesh, nodeTransform, context)
+                    processMesh(scene, mesh, meshNode, rigidAttachment, context)
                 );
             }
 
             for (unsigned int i = 0; i < node->mNumChildren; ++i)
             {
-                processNode(
-                    scene,
-                    node->mChildren[i],
-                    context
-                );
+                processNode(scene, node->mChildren[i], context, rigidAttachment);
             }
         }
 
@@ -960,6 +961,15 @@ namespace julia::model_import
         context.omitPreparedGloves = options.omitPreparedGloves;
 
         registerNodes(scene->mRootNode, NoModelNode, context);
+        context.skinNodes.resize(context.model.nodes().size());
+        for (unsigned int m = 0; m < scene->mNumMeshes; ++m)
+        {
+            const auto& mesh = *scene->mMeshes[m];
+            if (!importMesh(mesh, context)) continue;
+            for (unsigned int b = 0; b < mesh.mNumBones; ++b)
+                if (mesh.mBones[b]->mNumWeights != 0)
+                    context.skinNodes[resolveBoneNode(*mesh.mBones[b], context)] = true;
+        }
         processNode(scene, scene->mRootNode, context);
         copyAnimations(*scene, context);
 

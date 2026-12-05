@@ -24,7 +24,7 @@ namespace julia::embodiment
         DirectBodyControl proposed_;
         RootPose root_;
         Pose rest_, ready_, current_, velocity_{}, transitionStart_, transitionVelocity_{};
-        std::array<std::size_t, JointCount> indices_{};
+        std::array<std::optional<std::size_t>, JointCount> indices_{};
         IdleObservation observation_{IdlePhase::Resuming};
         glm::vec3 eyeCenter_{0};
         glm::vec2 look_{0}, lookVelocity_{0};

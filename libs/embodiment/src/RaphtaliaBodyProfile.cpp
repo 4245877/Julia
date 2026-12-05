@@ -8,6 +8,8 @@ namespace julia::embodiment
         BodyProfile p;
         p.name="Raphtalia_prepared/body-v1";
         p.rigFingerprint=8613155383294238335ull; // Exact CPU-imported calibration, see stage3 report.
+        p.supportsPlantedStance=true;
+        p.supportsHandInteraction=true;
         // Resource +X is character left, +Y up, +Z front. 0.4 m/resource unit.
         // Origin: projection of root.x_01 onto the calibrated lowest shoe plane.
         p.bodyFromResource=glm::scale(glm::mat4{1},glm::vec3{.4f})*

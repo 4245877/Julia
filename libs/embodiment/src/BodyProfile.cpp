@@ -77,6 +77,8 @@ namespace julia::embodiment
         std::vector<BindingIssue> issues;
         const auto invalid=[&](const std::string& m) { issues.push_back({BindingError::InvalidProfile,m}); };
         if (p.name.empty() || p.joints.empty() || !rigid(p.bodyFromResource,true)) invalid("Invalid profile name, joints or body/resource similarity");
+        if (p.supportsHandInteraction && !p.supportsPlantedStance)
+            invalid("Hand interaction requires a planted-stance calibration");
         std::set<JointId> ids;
         std::set<SegmentId> segments;
         std::set<std::string> driven;
@@ -86,12 +88,16 @@ namespace julia::embodiment
                 invalid("Duplicate joint, segment or driven node: " + j.name);
             if (j.name.empty() || !rigid(j.frameInBodyBind) || j.coordinates.empty() || j.coordinates.size()>3)
                 invalid("Invalid joint frame/coordinates: " + j.name);
-            const auto node=resolve(j.node,asset,issues), end=resolve(j.segmentEnd,asset,issues);
+            const auto node=resolve(j.node,asset,issues);
+            const auto end=j.segmentEnd.name.empty() ? animation::NoNode:resolve(j.segmentEnd,asset,issues);
             if (node!=animation::NoNode && end!=animation::NoNode)
             {
                 auto ancestor=end;
                 while (ancestor!=animation::NoNode && ancestor!=node) ancestor=asset.nodes()[ancestor].parent;
                 if (ancestor!=node || end==node) invalid("Segment end is not a descendant: " + j.name);
+            }
+            if (node!=animation::NoNode)
+            {
                 const auto origin=p.bodyFromResource*asset.nodes()[node].globalBindTransform*glm::vec4{0,0,0,1};
                 if (glm::length(glm::vec3{origin-j.frameInBodyBind[3]})>2e-5f) invalid("Joint pivot differs from calibrated node: " + j.name);
             }

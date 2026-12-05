@@ -306,6 +306,7 @@ namespace julia::desktop
         }
         for (const auto& j:p.joints)
         {
+            if (j.segmentEnd.name.empty()) continue;
             std::uint32_t end=animation::NoNode;
             for (std::uint32_t n=0;n<b.asset().nodes().size();++n) if (b.asset().nodes()[n].name==j.segmentEnd.name) { end=n; break; }
             if (end!=animation::NoNode) line(glm::vec3{b.jointFrame(j.id,globals)[3]},glm::vec3{p.bodyFromResource*globals[end][3]},{.65f,.5f,.08f});

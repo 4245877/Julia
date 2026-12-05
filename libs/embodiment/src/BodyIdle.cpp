@@ -58,8 +58,13 @@ namespace julia::embodiment
     {
         static_assert(std::size(joints) == JointCount);
         const auto& binding = control.binding();
+        const auto& definitions = binding.profile().joints;
         for (std::size_t i = 0; i < JointCount; ++i)
         {
+            // Compact torso rigs have one spine segment between pelvis and chest.
+            if (joints[i].id == JointId::Thorax &&
+                std::ranges::none_of(definitions, [](const auto& joint) { return joint.id == JointId::Thorax; }))
+                continue;
             indices_[i] = binding.jointIndex(joints[i].id);
             rest_.joints[i] = glm::radians(joints[i].rest);
         }
@@ -96,7 +101,7 @@ namespace julia::embodiment
         }
         transitionStart_.position = root.position;
         for (std::size_t i = 0; i < JointCount; ++i)
-            transitionStart_.joints[i] = control.coordinates()[indices_[i]];
+            if (indices_[i]) transitionStart_.joints[i] = control.coordinates()[*indices_[i]];
         transitionVelocity_ = velocity_;
         current_ = transitionStart_;
         transitionTick_ = 0;
@@ -150,8 +155,11 @@ namespace julia::embodiment
     {
         const auto& definitions = proposed_.binding().profile().joints;
         for (std::size_t i = 0; i < JointCount; ++i)
-            for (std::size_t k = 0; k < definitions[indices_[i]].coordinates.size(); ++k)
+        {
+            if (!indices_[i]) continue;
+            for (std::size_t k = 0; k < definitions[*indices_[i]].coordinates.size(); ++k)
                 proposed_.setCoordinate(joints[i].id, k, pose.joints[i][static_cast<int>(k)], LimitPolicy::Clamp);
+        }
     }
 
     bool BodyIdle::advance(LegSupport& support, const std::optional<IdleView>& view)
@@ -185,7 +193,7 @@ namespace julia::embodiment
             return false;
         }
         for (std::size_t i = 0; i < JointCount; ++i)
-            next.joints[i] = proposed_.coordinates()[indices_[i]];
+            if (indices_[i]) next.joints[i] = proposed_.coordinates()[*indices_[i]];
         velocity_.position = (next.position - current_.position) / dt;
         for (std::size_t i = 0; i < JointCount; ++i)
             velocity_.joints[i] = (next.joints[i] - current_.joints[i]) / dt;
