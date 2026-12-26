@@ -27,8 +27,17 @@ def main():
                                cwd=cwd, capture_output=True, text=True)
         assert child.returncode == 0, child.stderr
         records[drive] = json.loads((destination/'redirect.json').read_text())
-        assert {v: r['validated_output_arguments'] for v, r in records[drive].items()} == {
-            'vs-release': 66, 'cpu-release': 29, 'cpu-no-physics': 14}
+        # Compare each generated suite with its own inputs. Adding an output-free
+        # smoke test or another diagnostic must not require a new stage snapshot.
+        assert set(records[drive]) == {'vs-release', 'cpu-release', 'cpu-no-physics'}
+        for variant, receipt in records[drive].items():
+            build = root/'build'/variant
+            source = (build/'tests/CTestTestfile.cmake').read_text(encoding='utf-8')
+            redirected = (destination/variant/'CTestTestfile.cmake').read_text(encoding='utf-8')
+            prefix = (build/'verification').as_posix()
+            expected = sum(line.count('"'+prefix) for line in source.splitlines() if line.startswith('add_test('))
+            assert expected > 0 and receipt['validated_output_arguments'] == expected
+            assert redirected == source.replace(prefix, (destination/variant/'verification').as_posix())
     # The original historical layout, with the destination itself under diagnostics,
     # must also be rewritten exactly once for either drive case.
     historical = 'add_test([=[fixture]=] "C:/Julia/build/cpu-release/tests/julia_test_core.exe" "C:/Julia/build/diagnostics/stage5/cpu")\n'

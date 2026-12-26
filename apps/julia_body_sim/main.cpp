@@ -269,11 +269,14 @@ int main(int argc,char** argv)
         const bool prepared=std::filesystem::equivalent(source,preparedModel,comparisonError);
         const auto asset=model_import::ModelImporter::loadFromFile(source,
             {.rebuildSmoothNormals=prepared,.omitPreparedGloves=prepared});
-        const auto profile=raphtaliaBodyProfile();
+        auto profile=raphtaliaV9BodyProfile();
+        if (profile.rigFingerprint != bodyRigFingerprint(*asset)) profile=raphtaliaBodyProfile();
         const bool calibrated=validateBodyProfile(profile,*asset).empty();
         BodyInstance body(1,asset,calibrated ? &profile:nullptr,eyes);
+        if ((readySphere || readyCube || preparationDemo || interactionDemo) &&
+            (!calibrated || !profile.supportsHandInteraction))
+            throw std::invalid_argument("This scene requires calibrated hands");
         if (readySphere || readyCube) {
-            if (!calibrated) throw std::invalid_argument("Ready scene requires Raphtalia");
             if (readyCube) return runReadyScene<app::ReadyCubeDemo>(body,explicitTicks ? ticks:app::ReadyCubeDemo::TickLimit,output);
             return runReadyScene<app::ReadySphereDemo>(body,explicitTicks ? ticks:app::ReadySphereDemo::TickLimit,output);
         }
@@ -282,7 +285,6 @@ int main(int argc,char** argv)
             return 0;
         }
         if (preparationDemo) {
-            if (!calibrated) throw std::invalid_argument("Preparation demo requires Raphtalia");
             if (!explicitTicks) ticks=8000;
             body.enqueue(SetRoot{root}); body.enqueue(SetDirectMode{true}); body.step();
             app::StancePreparationDemo demo; demo.arm=reachTarget.arm; demo.start(body);
@@ -328,7 +330,6 @@ int main(int argc,char** argv)
             return demo.done(body.snapshot()) ? 0:1;
         }
         if (interactionDemo) {
-            if (!calibrated) throw std::invalid_argument("Interaction demo requires Raphtalia");
             app::InteractionDemo demo; demo.arm=reachTarget.arm; demo.root=root; demo.start(body);
             std::ofstream trace;
             if (!output.empty()) { if (!output.parent_path().empty()) std::filesystem::create_directories(output.parent_path()); trace.open(output); if (!trace) throw std::runtime_error("Cannot open interaction trace"); }

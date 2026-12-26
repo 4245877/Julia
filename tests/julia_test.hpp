@@ -20,6 +20,14 @@ namespace julia_test
         static int count = 0;
         return count;
     }
+
+    // Вердикт для текстового отчёта. JULIA_CHECK не прерывает тест, поэтому
+    // литерал "PASS" попал бы в отчёт и после провала. since — значение
+    // failureCount() в начале раздела; без аргумента оценивается весь тест.
+    inline const char* verdict(int since = 0)
+    {
+        return failureCount() == since ? "PASS" : "FAIL";
+    }
 }
 
 #define JULIA_CHECK(condition)                                              \

@@ -65,5 +65,6 @@ int main(int argc,char** argv)
     *p={};p->n=1;JULIA_CHECK(solver->solve(*p,128,implementation).code==Code::Numerical);
     *p={};p->n=1;p->h[0]=1;JULIA_CHECK(solver->solve(*p,128,static_cast<Implementation>(99)).code==Code::Invalid);
     }
+    log<<"failures="<<JULIA_TEST_RESULT()<<'\n';
     return JULIA_TEST_RESULT();
 }

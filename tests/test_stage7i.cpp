@@ -60,7 +60,7 @@ namespace
                 ++count;
             }
         }
-        std::ofstream{dir/"corpus.txt"}<<"PASS identical-input QPs="<<count<<"; selection every30th tick, last-update active membership transitions, pulse windows; reference trajectories\n";
+        std::ofstream{dir/"corpus.txt"}<<julia_test::verdict()<<" identical-input QPs="<<count<<"; selection every30th tick, last-update active membership transitions, pulse windows; reference trajectories\n";
     }
     void performance(const BodyRig& rig,const std::filesystem::path& dir,bool optimized,bool motion)
     {

@@ -87,6 +87,7 @@ namespace
     }
     void api(const BodyRig& rig,std::ostream& report)
     {
+        const int failuresBefore=julia_test::failureCount();
         PhysicsWorld a{rig.description()},b{rig.description()}; auto p=preparedStand(rig,a);
         a.reset(p.posture,p.rootGoal); b.reset(p.posture,p.rootGoal);
         auto invalid=p; invalid.comGoal.x=std::numeric_limits<double>::quiet_NaN();
@@ -106,7 +107,7 @@ namespace
         a.reset(p.posture,p.rootGoal); b.reset(p.posture,p.rootGoal);
         for(unsigned n=0;n<120;++n) { a.step(); b.step(); JULIA_CHECK(deterministic(a.snapshot())==deterministic(b.snapshot())); }
         JULIA_CHECK(a.snapshot().root.position.y<.84); // physical free fall with inactive control
-        report<<"API invalid commands, ownership, replay, independent instances, reset timers, disable, inactive free dynamics PASS\n";
+        report<<"API invalid commands, ownership, replay, independent instances, reset timers, disable, inactive free dynamics "<<julia_test::verdict(failuresBefore)<<'\n';
     }
     void performance(const BodyRig& rig,const std::filesystem::path& dir,std::ostream& report)
     {
@@ -155,7 +156,7 @@ int main(int argc,char** argv)
         o.standEvent="lift"; const auto lift=run(rig,o,dir/"support-loss",false,report,720); JULIA_CHECK(lift.lost);
         o.standEvent="outside"; const auto force=run(rig,o,dir/"outside-force",false,report,720); JULIA_CHECK(force.lost);
         o.standEvent="disable"; run(rig,o,dir/"disable",false,report,720);
-        performance(rig,dir,report); report<<"PASS\n";
+        performance(rig,dir,report); report<<julia_test::verdict()<<'\n';
         return JULIA_TEST_RESULT();
     }
     catch(const std::exception& e) { std::cerr<<"STAND FAILURE: "<<e.what()<<'\n'; return 1; }

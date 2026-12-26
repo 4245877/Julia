@@ -26,6 +26,7 @@ vcpkg_installed/
 *.lib
 *.pdb
 *.obj
+!/assets/models/**/*.obj
 *.ilk
 *.o
 *.a
@@ -33,6 +34,9 @@ vcpkg_installed/
 *.dylib
 *.pch
 *.exp
+
+# Blender autosaves next to an editable asset. Keep the canonical .blend tracked.
+/assets/models/**/*.blend[0-9]*
 
 # Logs
 *.log

@@ -43,6 +43,10 @@
 
 namespace
 {
+    enum class CharacterModel { Original, Detailed };
+    constexpr auto ActiveModel = CharacterModel::Original;
+    constexpr auto DetailedModelPath = R"(F:\Work\Raphtalia Model\Raphtalia_v9.fbx)";
+
     std::filesystem::path executableDirectory(const char* executable)
     {
         std::filesystem::path executablePath{executable};
@@ -59,8 +63,11 @@ namespace
         const julia::render_opengl::GLModel& model, const glm::mat4& fit)
     {
         julia::render::CameraSubject subject;
-        subject.min = glm::vec3{fit * glm::vec4{model.bounds().min, 1}};
-        subject.max = glm::vec3{fit * glm::vec4{model.bounds().max, 1}};
+        // Both fits preserve the axes up to a signed permutation (v9 turns a quarter turn).
+        const auto a = glm::vec3{fit * glm::vec4{model.bounds().min, 1}};
+        const auto b = glm::vec3{fit * glm::vec4{model.bounds().max, 1}};
+        subject.min = glm::min(a, b);
+        subject.max = glm::max(a, b);
         const float height = subject.max.y - subject.min.y;
         std::optional<glm::vec3> head;
         glm::vec3 eyeSum{0};
@@ -362,7 +369,8 @@ namespace
                     queue(SetIdleStance{idlePhase != IdlePhase::Ready && idlePhase != IdlePhase::Settling});
                     return;
                 }
-                if (key == GLFW_KEY_O && !state->readyCube && !state->readySphere) {
+                if (key == GLFW_KEY_O && !state->readyCube && !state->readySphere &&
+                    body.control()->binding().profile().supportsHandInteraction) {
                     // Empty hands: open both, or return them to the relaxed rest pose.
                     const auto& hands = body.snapshot().hands;
                     queue(SetIdleHands{!(hands[0].enabled && hands[1].enabled)});
@@ -388,6 +396,8 @@ namespace
             }
             if (state->bodyDiagnostics && (idlePhase == IdlePhase::Disabled || key == GLFW_KEY_F5) &&
                 state->bodyDiagnostics->key(key,mods)) return;
+            if (body.asset().animations().empty() && (key == GLFW_KEY_SPACE || key == GLFW_KEY_L ||
+                key == GLFW_KEY_COMMA || key == GLFW_KEY_PERIOD || key == GLFW_KEY_PAGE_DOWN || key == GLFW_KEY_PAGE_UP)) return;
             if (key == GLFW_KEY_SPACE) queue(ClipCommand{ClipOperation::TogglePlay});
             else if (key == GLFW_KEY_X || key == GLFW_KEY_R)
             { queue(EyeCommand{EyeOperation::Enable,{0,0,0}}); queue(ClipCommand{ClipOperation::Stop}); }
@@ -408,6 +418,12 @@ namespace
                 for (std::size_t i=0;i<body.asset().animations().size();++i)
                     std::cout << i << ": " << body.asset().animations()[i].name << '\n';
             }
+            else if ((key == GLFW_KEY_F || key == GLFW_KEY_B) && !state->display->avatar())
+            {
+                state->cameraInput.cancel();
+                if (key == GLFW_KEY_F) state->orbitCamera->focusFace(); else state->orbitCamera->frameBody();
+            }
+            else if (!body.eyes().available()) return;
             else if (key == GLFW_KEY_G) queue(EyeCommand{EyeOperation::Natural});
             else if (key == GLFW_KEY_H) queue(EyeCommand{EyeOperation::AutoBlink});
             else if (key == GLFW_KEY_J) queue(EyeCommand{EyeOperation::AutoGaze});
@@ -427,11 +443,6 @@ namespace
             {
                 const int direction=key-GLFW_KEY_KP_1;
                 queue(EyeCommand{EyeOperation::Gaze,{static_cast<float>(direction%3-1)*8,static_cast<float>(direction/3-1)*5,0}});
-            }
-            else if ((key == GLFW_KEY_F || key == GLFW_KEY_B) && !state->display->avatar())
-            {
-                state->cameraInput.cancel();
-                if (key == GLFW_KEY_F) state->orbitCamera->focusFace(); else state->orbitCamera->frameBody();
             }
             return;
         }
@@ -886,8 +897,9 @@ int main(int argc, char** argv)
     const bool collisionVerification = argc > 1 && std::string_view{argv[1]} == "--verify-collision";
     const bool reachVerification = argc > 1 && std::string_view{argv[1]} == "--verify-ik";
     const bool handVerification = argc > 1 && std::string_view{argv[1]} == "--verify-hands";
-    const bool bodyVerification = sceneVerification || handVerification || preparationVerification || stanceVerification || supportVerification || interactionVerification || spatialVerification || rankedVerification || multiIKVerification || detourVerification || collisionVerification || reachVerification || (argc > 1 && std::string_view{argv[1]} == "--verify-body");
-    if (bodyVerification && !sceneVerification && argc != 3 && !(handVerification && argc == 4)) { std::cerr << "Usage: julia_desktop --verify-body output_directory\n"; return 2; }
+    const bool detailedVerification = argc == 2 && std::string_view{argv[1]} == "--verify-detailed";
+    const bool bodyVerification = detailedVerification || sceneVerification || handVerification || preparationVerification || stanceVerification || supportVerification || interactionVerification || spatialVerification || rankedVerification || multiIKVerification || detourVerification || collisionVerification || reachVerification || (argc > 1 && std::string_view{argv[1]} == "--verify-body");
+    if (bodyVerification && !detailedVerification && !sceneVerification && argc != 3 && !(handVerification && argc == 4)) { std::cerr << "Usage: julia_desktop --verify-body output_directory\n"; return 2; }
     const bool verification = argc > 1 && std::string_view{argv[1]} == "--verify";
     const bool animationVerification = argc > 1 &&
         (std::string_view{argv[1]} == "--verify-animations" || std::string_view{argv[1]} == "--review-animations");
@@ -905,21 +917,23 @@ int main(int argc, char** argv)
         std::cerr << "Usage: julia_desktop --verify-eyes|--review-eyes output_directory\n";
         return 2;
     }
-    // Модель можно передать аргументом командной строки; иначе берётся
-    // ассет по умолчанию из каталога ресурсов.
     const auto executableDir = executableDirectory(argv[0]);
     const auto bundledAssets = executableDir / "assets";
     const auto assets = std::filesystem::is_directory(bundledAssets)
         ? bundledAssets : std::filesystem::path{JULIA_ASSET_DIR};
-    std::filesystem::path modelPath = assets / "models" / "Raphtalia_prepared.fbx";
+    // Keep the reference suites on their prepared rig, regardless of the interactive default.
+    const bool diagnostic = verification || animationVerification || eyeVerification || displayVerification || bodyVerification;
+    const bool detailed = detailedVerification || (!diagnostic && ActiveModel == CharacterModel::Detailed);
+    std::filesystem::path modelPath = detailed ? std::filesystem::path{DetailedModelPath}
+                                               : assets / "models" / "Raphtalia_prepared.fbx";
     std::filesystem::path settingsPath = executableDir / "display.ini";
     std::optional<julia::desktop::DisplayMode> requestedMode;
     std::optional<bool> requestedTopmost;
     std::optional<int> requestedHeight;
-    bool persist = !verification && !animationVerification && !eyeVerification && !displayVerification && !bodyVerification;
+    bool persist = !diagnostic;
     bool suppliedModel = false;
-    bool idle = false, readySphereDemo = false, readyCubeDemo = false;
-    for (int i = 1; i < argc && !verification && !animationVerification && !eyeVerification && !displayVerification && !bodyVerification; ++i)
+    bool idle = detailedVerification, readySphereDemo = false, readyCubeDemo = false;
+    for (int i = 1; i < argc && !diagnostic; ++i)
     {
         const std::string_view arg{argv[i]};
         if (arg == "--desktop") requestedMode = julia::desktop::DisplayMode::DesktopAvatar;
@@ -952,7 +966,9 @@ int main(int argc, char** argv)
         {
             std::cout << "Julia [--desktop|--window] [--topmost|--no-topmost] [--avatar-height 180..720]\n"
                 << "      [--settings path] [--no-save] [--no-eyes] [--idle|--ready-sphere-demo|--ready-cube-demo] [model.fbx]\n"
-                << "--idle enables planted Idle on Raphtalia. Space transitions to/from Ready; O opens/relaxes both hands; Pause freezes simulation.\n"
+                << "A positional model path overrides the build default. --idle enables planted Idle on both Raphtalia rigs.\n"
+                << "Space transitions to/from Ready; Pause freezes simulation. O and grasp demos require calibrated hands.\n"
+                << "--verify-detailed checks the optional v9 model, Idle/Ready and both display modes.\n"
                 << "--ready-sphere-demo runs three left-hand grasp, carry and release cycles from Idle Ready.\n"
                 << "--ready-cube-demo runs three cube inspections.\n"
                 << "During either Ready demo, Ctrl+Delete cancels the arm action. Enter recovers after a resting interruption.\n"
@@ -970,7 +986,13 @@ int main(int argc, char** argv)
         else { modelPath = argv[i]; suppliedModel = true; }
     }
     if (static_cast<int>(idle)+readySphereDemo+readyCubeDemo>1) { std::cerr << "Select one scene\n"; return 2; }
-    auto displaySettings = verification || animationVerification || eyeVerification || displayVerification || bodyVerification
+    const bool expectV9 = detailed && !suppliedModel;
+    std::error_code pathError;
+    if (expectV9 && !std::filesystem::exists(modelPath, pathError) && !pathError) {
+        std::cerr << "Detailed model not found: " << modelPath << '\n';
+        return detailedVerification ? 77 : 1;
+    }
+    auto displaySettings = diagnostic
         ? julia::desktop::DisplaySettings{} : julia::desktop::loadDisplaySettings(settingsPath);
     if (requestedMode) displaySettings.mode = *requestedMode;
     if (requestedTopmost) displaySettings.topmost = *requestedTopmost;
@@ -1091,7 +1113,9 @@ int main(int argc, char** argv)
             std::cerr << "Material diagnostic: this asset has no assigned images; using imported diffuse values.\n";
         std::unique_ptr<julia::desktop::BodyDiagnostics> bodyDiagnostics;
         auto bodyProfile=julia::embodiment::raphtaliaV9BodyProfile();
-        if (bodyProfile.rigFingerprint!=julia::embodiment::bodyRigFingerprint(*asset))
+        // CLI models select by fingerprint. Report v9 calibration errors against v9 on re-export.
+        const bool v9Rig = bodyProfile.rigFingerprint == julia::embodiment::bodyRigFingerprint(*asset);
+        if (!v9Rig && !expectV9)
             bodyProfile=julia::embodiment::raphtaliaBodyProfile();
         const auto bodyIssues=julia::embodiment::validateBodyProfile(bodyProfile,*asset);
         julia::embodiment::BodyInstance body{1,asset,bodyIssues.empty() ? &bodyProfile:nullptr,!noEyes};
@@ -1127,9 +1151,12 @@ int main(int argc, char** argv)
             std::cerr << "Body calibration unavailable:";
             for (const auto& issue:bodyIssues) std::cerr << '\n' << issue.message;
             std::cerr << '\n';
-            if (bodyVerification) throw std::runtime_error("Prepared body profile could not bind");
+            if (bodyVerification || expectV9) throw std::runtime_error("Selected body profile could not bind");
         }
-        const glm::mat4 fitModel = model.fitToHeightTransform(2.2f);
+        auto fitModel = model.fitToHeightTransform(2.2f);
+        // The authored v9 pose looks across +X. Frame the face in both window modes
+        // without changing the imported bind transforms or the simulation frame.
+        if (v9Rig) fitModel = glm::rotate(glm::mat4{1}, glm::radians(-90.f), glm::vec3{0,1,0}) * fitModel;
 
         julia::render_opengl::CameraConfig cameraConfig{};
         const auto subject = cameraSubject(model, fitModel);
@@ -1237,18 +1264,18 @@ int main(int argc, char** argv)
             << "Camera: right drag orbit; middle or Shift+right drag pan; wheel/W/S zoom.\n"
             << "A/D/Q/E or arrows pan; F face (keep angle); B reset front/body; Esc exit.\n"
             << "Left mouse is reserved for character interaction.\n";
-        std::cout << "Animation: PgUp/PgDn select, Space play/pause, X/R stop + bind, L loop,\n"
+        if (!model.animations().empty()) std::cout << "Animation: PgUp/PgDn select, Space play/pause, X/R stop + bind, L loop,\n"
             << "1..4 blink clips, comma/period step 1/30 s, F face / B body, F1 list clips.\n";
-        std::cout << "Eyes: G natural/resume, H auto blink, J auto gaze, K blink, U/I wink,\n"
+        if (eyes.available()) std::cout << "Eyes: G natural/resume, H auto blink, J auto gaze, K blink, U/I wink,\n"
             << "numpad 1..9 gaze, Home forward, T hold camera point, [/] blink interval, F8 fixed seed.\n";
         std::cout << "Body: F2 direct mode, Shift+F3/F3 previous/next joint, F4 coordinate, +/- 5 deg, Backspace zero, F5 axes. Pause full simulation, F6 full reset.\n";
         std::cout << "IK (direct mode): F7 reach/retarget wrist, Shift+F7 arm, Z/C X-/+, V/N Y-/+, O/P Z-/+ (25 mm, Shift 5 mm), Delete finish segment and hold.\n";
         std::cout << "Collision: F11 cycles off/free/blocked demo scene while idle; F12 selects DirectOnly/AllowDetour; Shift+F12 selects 1/4 IK configurations; Shift+F11 loads the multi-IK witness.\n";
         std::cout << "Ranking: Ctrl+F12 selects FirstValid/Ranked; Alt+F12 selects elbow +X/-X in Body; F7 commits via Start/Retarget. Ranked requires AllowDetour.\n";
         std::cout << "Spatial: Ctrl+F7 toggles task (captures hand orientation); Alt+F7 cycles 3 procedural poses; Ctrl+Shift+F7 effector. Ctrl+Z/C,V/N,O/P rotates target local XYZ by 5 deg (Shift 1). F7 commits.\n";
-        std::cout << "Interaction: Ctrl+G starts one-sphere grasp/move/release demo; Shift+F7 selects hand in direct mode; Ctrl+Shift+G releases a stationary held object; Ctrl+Delete cancels and keeps any attachment.\n";
+        if (handInteraction) std::cout << "Interaction: Ctrl+G starts one-sphere grasp/move/release demo; Shift+F7 selects hand in direct mode; Ctrl+Shift+G releases a stationary held object; Ctrl+Delete cancels and keeps any attachment.\n";
         std::cout << "Support: F2 then Ctrl+J demo; Ctrl+H enable, Ctrl+H align; Alt+Z/C,V/N,O/P root +/-5 mm; Ctrl+Backspace cancel; Ctrl+Shift+H disable after rest.\n";
-        std::cout << "Preparation: F2 then Ctrl+K demo (Reach handoff, open hand, ReadyToGrasp, checked exit); Ctrl+Delete cancel; Ctrl+Shift+K finish preparation.\n";
+        if (handInteraction) std::cout << "Preparation: F2 then Ctrl+K demo (Reach handoff, open hand, ReadyToGrasp, checked exit); Ctrl+Delete cancel; Ctrl+Shift+K finish preparation.\n";
         keyCallback(window, GLFW_KEY_F1, 0, GLFW_PRESS, 0);
         if (sceneVerification)
         {
@@ -1325,6 +1352,47 @@ int main(int argc, char** argv)
             };
             julia::desktop::verifyDesktopHands(body,argv[2],capture,argc == 4 ? std::filesystem::path{argv[3]} : std::filesystem::path{});
             glfwSetWindowShouldClose(window,GLFW_TRUE);
+        }
+        else if (detailedVerification)
+        {
+            using namespace julia::embodiment;
+            if (!bodyControl || handInteraction || texturedMeshes != model.meshCount())
+                throw std::runtime_error("Unexpected v9 calibration or missing diffuse textures");
+            for (int stage = 0; stage < 3; ++stage) {
+                const bool ready = stage == 1;
+                if (stage > 0) {
+                    keyCallback(window, GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+                    display.toggleMode();
+                    if (display.avatar() != ready) throw std::runtime_error("v9 display switch failed");
+                    glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+                    framebufferSizeCallback(window, framebufferWidth, framebufferHeight);
+                }
+                windowState.updateIdleView();
+                for (int tick = 0; tick < 180; ++tick) {
+                    body.step();
+                    for (const auto& foot : body.snapshot().support.anchors)
+                        if (!(foot.bound && foot.positionError <= SupportPositionTolerance &&
+                            foot.angularError <= SupportAngularTolerance && foot.minGap >= -SupportSurfaceTolerance &&
+                            foot.maxGap <= SupportSurfaceTolerance)) throw std::runtime_error("v9 support drift");
+                }
+                if (body.snapshot().idle.phase != (ready ? IdlePhase::Ready : IdlePhase::Idle))
+                    throw std::runtime_error("v9 stance transition failed");
+                bodyDisplay = body.display(1);
+                windowState.applyCamera();
+                if (!windowState.drawBodyFrame(window, avatarSurface, bodyDisplay, 1))
+                    throw std::runtime_error("Empty v9 framebuffer");
+                std::vector<unsigned char> pixels(static_cast<std::size_t>(framebufferWidth) * framebufferHeight * 4);
+                glReadPixels(0, 0, framebufferWidth, framebufferHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                std::size_t colored = 0, transparent = 0;
+                for (std::size_t i = 0; i < pixels.size(); i += 4) {
+                    colored += pixels[i] != pixels[i+1] || pixels[i+1] != pixels[i+2];
+                    transparent += pixels[i+3] == 0;
+                }
+                if (glGetError() != GL_NO_ERROR || colored < 100 || (display.avatar() && transparent < 100))
+                    throw std::runtime_error("Missing v9 surface or avatar transparency");
+            }
+            std::cout << "Detailed: Idle / Ready / Idle, planted feet and both display modes PASS\n";
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
         }
         else if (bodyVerification)
         {
@@ -1521,8 +1589,10 @@ int main(int argc, char** argv)
                     << " blink " << eyes.behavior().output().blinkLeft << '/' << eyes.behavior().output().blinkRight
                     << " | tick " << body.snapshot().tick << " dropped " << scheduler.diagnostics().discardedSeconds
                     << " s overload " << scheduler.diagnostics().overloadFrames << (scheduler.paused() ? " SIM PAUSED":"");
-                if (idlePhase == julia::embodiment::IdlePhase::Disabled)
-                    title << " | RMB orbit MMB pan Wheel zoom F face B reset | PgUp/Dn Space X";
+                if (idlePhase == julia::embodiment::IdlePhase::Disabled) {
+                    title << " | RMB orbit MMB pan Wheel zoom F face B reset";
+                    if (!model.animations().empty()) title << " | PgUp/Dn Space X";
+                }
                 glfwSetWindowTitle(window, title.str().c_str());
                 titleFrames = 0;
                 titleTime = now;

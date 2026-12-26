@@ -15,6 +15,30 @@
 429 костей и 15 клипов. Можно передать путь к другой модели позиционным
 аргументом. Относительный путь отсчитывается от текущего каталога.
 
+`ActiveModel` в [main.cpp](../apps/julia_desktop/main.cpp) задаёт выбор при обычном
+запуске без пути. Допустимы `CharacterModel::Original` и `CharacterModel::Detailed`.
+После замены значения выполните `.\tools\build.ps1 -UseInstalledDependencies -SkipTests`.
+Выбор сохраняется в EXE. `display.ini` хранит только параметры отображения.
+
+```powershell
+.\julia_desktop\julia_desktop.exe --window --idle --no-save assets/models/Raphtalia_prepared.fbx
+.\julia_desktop\julia_desktop.exe --desktop --idle --no-save 'F:\Work\Raphtalia Model\Raphtalia_v9.fbx'
+.\julia_desktop\julia_desktop.exe --verify-detailed
+```
+
+Обычный запуск показывает исходную позу. Для дыхания и переходов нужен `--idle`.
+У обеих моделей работают F10, камера, прямое управление суставами, IK запястий,
+пауза, опоры и переходы по пробелу. В v9 нет клипов, управления пальцами,
+процедурных глаз и захвата. Для неё начальный вид и B ориентированы по лицу.
+Описанные ниже клавиши клипов, глаз, O и сцены с предметами относятся к Original.
+
+Сборка не переносит внешний FBX на другой компьютер. При отсутствии файла
+обычный запуск Detailed сообщает об ошибке. Позиционный аргумент по-прежнему
+позволяет загрузить другую модель. `--verify-detailed` проверяет экспорт v9,
+текстуры, Idle → Ready → Idle и оба режима окна. CTest отмечает проверку как
+пропущенную (код 77), если файла нет. Остальные встроенные проверки и режимы
+просмотра используют эталон Original при любом `ActiveModel`.
+
 `display.ini` рядом с EXE хранит режим, закрепление, размер аватара,
 монитор и геометрию Full Window. `--settings path` выбирает другой файл,
 `--no-save` запрещает запись. Сохраняйте этот файл при обновлении приложения.
@@ -71,8 +95,8 @@ DPI и панель задач учитываются автоматически
 .\julia_desktop\julia_desktop.exe --idle --desktop --no-save
 ```
 
-В Idle Рафталия дышит, меняет положение таза и плеч и следит за камерой.
-Кисти находятся в откалиброванной расслабленной позе. O за 1 с раскрывает обе
+В Idle Рафталия дышит и меняет положение таза и плеч. На Original взгляд
+следит за камерой, кисти находятся в расслабленной позе. O за 1 с раскрывает обе
 кисти, повторное нажатие так же плавно возвращает их в покой; пока кисти
 движутся, нажатие игнорируется. Пробел переключает цель между Idle и Ready.
 Переход занимает 1,2 с, повторное нажатие меняет направление из текущего
@@ -86,7 +110,13 @@ F5 показывает опоры в Full Window, F6 сбрасывает те�
 
 ```powershell
 .\build\vs-release\apps\julia_body_sim\julia_body_sim.exe --idle --ticks 1200 --idle-ready-at 275 --idle-resume-at 510 --output build/idle-run.csv
+.\build\vs-release\apps\julia_body_sim\julia_body_sim.exe --model 'F:\Work\Raphtalia Model\Raphtalia_v9.fbx' --idle --ticks 1200 --idle-ready-at 275 --idle-resume-at 510 --output build/idle-v9.csv
 ```
+
+`julia_body_sim` по умолчанию использует Original независимо от desktop.
+Калибровка выбирается по загруженному ригу.
+
+## Захват сферы на Original
 
 `--ready-sphere-demo` запускает три цикла захвата, переноса и отпускания сферы
 диаметром 44 мм левой рукой. Кисть подходит ладонью. Сфера прикрепляется в
@@ -183,6 +213,16 @@ python -B tools/stage7d_ctest.py --build build/vs-release --output $run
 ```
 
 Для CPU укажите `--build build/cpu-release` или `--build build/cpu-no-physics`.
+
+После конфигурации всех трёх деревьев можно проверить архиватор и перенаправление
+результатов. Последняя проверка наблюдает за всем рабочим каталогом. Для чистого
+измерения завершите другие сборки и прогоны, пишущие в проект.
+
+```powershell
+python -B tests/test_archive_diagnostics.py
+python -B tools/check-doc-links.py
+python -B tests/test_diagnostic_isolation.py --output ("build/isolation-" + (Get-Date -Format yyyyMMdd-HHmmss))
+```
 
 ## Ручная диагностика
 

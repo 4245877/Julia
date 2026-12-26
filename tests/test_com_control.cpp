@@ -16,6 +16,7 @@ namespace
     }
     void api(const BodyRig& rig,std::ostream& report)
     {
+        const int failuresBefore=julia_test::failureCount();
         PhysicsWorld a{rig.description()},b{rig.description()}; auto p=preparedStand(rig,a); p.variant=StandVariant::Bounded7h; p.boundedSolver=selected; p.comCommands=true;
         a.reset(p.posture,p.rootGoal); b.reset(p.posture,p.rootGoal);
         auto tilted=p; tilted.rootGoal.orientation=glm::angleAxis(.001,glm::dvec3{1,0,0});
@@ -57,10 +58,11 @@ namespace
         JULIA_CHECK(a.command(CommandKind::Disable)); a.step();
         for(unsigned k=0;k<41;++k) JULIA_CHECK(a.snapshot().appliedTorque[k]==0);
         JULIA_CHECK(!a.standComTarget({0,0})&&!a.cancelStandCom()&&!a.startStand(p));
-        report<<"Atomic invalid settings/commands, ownership, retarget/cancel p/v/a, independent instances, reset cold-start replay, Disable PASS\n";
+        report<<"Atomic invalid settings/commands, ownership, retarget/cancel p/v/a, independent instances, reset cold-start replay, Disable "<<julia_test::verdict(failuresBefore)<<'\n';
     }
     void performance(const BodyRig& rig,const std::filesystem::path& dir,std::ostream& report)
     {
+        const int failuresBefore=julia_test::failureCount();
         PhysicsWorld w{rig.description()}; auto plan=preparedStand(rig,w); plan.variant=StandVariant::Bounded7h; plan.boundedSolver=selected; plan.comCommands=true;
         w.reset(plan.posture,plan.rootGoal); JULIA_CHECK(w.startStand(plan));
         std::ofstream raw{dir/"performance.csv"}; raw<<"tick,tick_us,controller_us,solver_us,qp_iterations,active,evaluations,physics_iterations\n"<<std::setprecision(17);
@@ -84,9 +86,11 @@ namespace
             if(k==0) JULIA_CHECK(v[v.size()*95/100]<8333);
         }
         report<<"controller_instance="<<w.standControllerBytes()<<" snapshot="<<sizeof(Snapshot)<<" model="<<w.modelBytes()<<" data="<<w.dataBytes()<<" arena="<<w.arenaHighWaterBytes()<<" bytes; no heap allocation inside QP; cold start every update\n";
+        report<<"Performance: 2400 ticks feasible, tick p95 below 8333 us "<<julia_test::verdict(failuresBefore)<<'\n';
     }
     void sequence(const BodyRig& rig,const std::filesystem::path& dir,std::ostream& report)
     {
+        const int failuresBefore=julia_test::failureCount();
         bodybench::Options o; o.scenario=BodyCase::ComShift; o.bounded=true; o.boundedSolver=selected; o.comPulses=true;
         PhysicsWorld w{bodybench::definition(rig,o.scenario,o)}; bodybench::reset(rig,w,o.scenario,o);
         bodybench::Log log{dir/"sequence-pulse"}; bodybench::metadata(dir/"sequence-pulse",rig,w); log.row(publish(rig,w.snapshot()));
@@ -104,12 +108,13 @@ namespace
             }
         }
         for(bool a:achieved) JULIA_CHECK(a); JULIA_CHECK(displacement>=.002&&w.snapshot().stand.achievedSeconds>=2);
-        report<<"Full 54s physical sequence with3N pulses: all4 commands measured Reached, max displacement="<<displacement<<"m PASS\n";
+        report<<"Full 54s physical sequence with3N pulses: all4 commands measured Reached, max displacement="<<displacement<<"m "<<julia_test::verdict(failuresBefore)<<'\n';
     }
     void negatives(const BodyRig& rig,const std::filesystem::path& dir,std::ostream& report)
     {
         for(const auto* name:{"weak","outside-initial","support-loss","outside-force","disable","unsupported-contact"})
         {
+            const int failuresBefore=julia_test::failureCount();
             bodybench::Options o; o.scenario=BodyCase::Stand; o.bounded=true; o.boundedSolver=selected;
             if(std::string{name}=="weak") o.effortScale=.5;
             else if(std::string{name}=="outside-initial") o.initialShiftX=.05;
@@ -137,7 +142,7 @@ namespace
                 }
             }
             JULIA_CHECK(terminal&&after>=24&&w.snapshot().root.position.y<startHeight);
-            report<<name<<" terminal="<<standPhaseName(w.snapshot().stand.phase)<<" reason="<<w.snapshot().stand.reason<<" final_y="<<w.snapshot().root.position.y<<" PASS\n";
+            report<<name<<" terminal="<<standPhaseName(w.snapshot().stand.phase)<<" reason="<<w.snapshot().stand.reason<<" final_y="<<w.snapshot().root.position.y<<' '<<julia_test::verdict(failuresBefore)<<'\n';
         }
     }
 }
@@ -151,7 +156,7 @@ int main(int argc,char** argv)
         std::ofstream report{dir/"com-control.txt"}; report<<std::setprecision(17);
         const auto asset=julia::model_import::ModelImporter::loadFromFile(std::filesystem::path{JULIA_TEST_ASSET_DIR}/"models/Raphtalia_prepared.fbx"); const BodyRig rig{*asset};
         if(argc>2&&std::string{argv[2]}=="optimized") selected=BoundedSolver::Optimized7i;
-        api(rig,report); sequence(rig,dir,report); negatives(rig,dir,report); performance(rig,dir,report); report<<"PASS\n"; return JULIA_TEST_RESULT();
+        api(rig,report); sequence(rig,dir,report); negatives(rig,dir,report); performance(rig,dir,report); report<<julia_test::verdict()<<'\n'; return JULIA_TEST_RESULT();
     }
     catch(const std::exception& e) { std::cerr<<"COM FAILURE: "<<e.what()<<'\n'; return 1; }
 }

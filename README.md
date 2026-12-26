@@ -4,10 +4,10 @@ Julia — виртуальный 3D-персонаж на C++20 для Windows x
 запускает кинематическое тело, анимацию, глаза и OpenGL-рендерер. У руки и
 свободного тела есть отдельные стенды MuJoCo 3.3.7. Внедрение ИИ отложено.
 
-Stage 7K принят 21.11.2026. Согласованный малый перенос центра масс и нагрузки
-двух опор подтверждён в 33 шагах и 25 проверках. Итоговые наборы дали 76/76
-desktop, 37/37 CPU и 22/22 без физики. Изоляция итогового прогона чистая.
-[Отчёт Stage 7K](docs/body_core_stage7k.md).
+Основная модель Original поддерживает клипы, взгляд, моргание, кисти и захват.
+На Detailed (v9) можно проверять отрисовку, суставы, постановку стоп, Idle и Ready.
+[Сравнение моделей и результаты проверки](docs/maintenance_audit.md).
+[Stage 7K](docs/body_core_stage7k.md) описывает историческую приёмку физического стенда.
 
 ## Сборка и запуск
 
@@ -22,14 +22,29 @@ Git LFS и выполните команды ниже.
 ```
 
 Для демонстрации Idle запустите `.\julia_desktop\julia_desktop.exe --idle --window --no-save`.
-Пробел переводит Рафталию в стойку Ready и возвращает в Idle, O раскрывает
-и расслабляет кисти. F10 переключает Full Window и Desktop Avatar.
+Пробел переводит Рафталию в стойку Ready и возвращает в Idle. На Original
+клавиша O раскрывает и расслабляет кисти. F10 переключает Full Window и Desktop Avatar.
 
 В этом рабочем дереве зависимости уже установлены. Для локальной сборки
 используйте `.\tools\build.ps1 -UseInstalledDependencies`. Запуск EXE без
 аргументов читает `julia_desktop/display.ini`. F10 переключает режим окна,
-F9 переключает закрепление аватара. Комплект запуска переносится целиком.
+F9 переключает закрепление аватара. Комплект Original переносится целиком.
 [Конфигурации Release, команды проверки и управление](docs/desktop.md).
+
+## Выбор персонажа
+
+В [main.cpp](apps/julia_desktop/main.cpp) измените только строку
+`constexpr auto ActiveModel = CharacterModel::Original;` на
+`constexpr auto ActiveModel = CharacterModel::Detailed;` и пересоберите приложение.
+Путь к FBX в командной строке имеет приоритет и работает без пересборки.
+
+```powershell
+.\tools\build.ps1 -UseInstalledDependencies -SkipTests
+.\julia_desktop\julia_desktop.exe --window --idle --no-save 'F:\Work\Raphtalia Model\Raphtalia_v9.fbx'
+```
+
+Внешний FBX нужен только для v9. Путь `DetailedModelPath` указан рядом с переключателем.
+Исходники Blender приложение не загружает.
 
 ## Где искать
 

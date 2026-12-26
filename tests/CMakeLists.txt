@@ -328,6 +328,9 @@ add_test(NAME desktop_launch COMMAND $<TARGET_FILE:julia_desktop>
 set_tests_properties(desktop_launch PROPERTIES
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 60)
 
+add_test(NAME desktop_detailed_idle COMMAND $<TARGET_FILE:julia_desktop> --verify-detailed)
+set_tests_properties(desktop_detailed_idle PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+
 add_executable(julia_test_desktop_display test_desktop_display.cpp)
 target_include_directories(julia_test_desktop_display PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(julia_test_desktop_display PRIVATE julia_desktop_display julia::warnings)

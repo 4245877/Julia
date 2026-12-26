@@ -85,6 +85,11 @@ namespace julia::desktop
         const auto& joints=control_.binding().profile().joints;
         if (pendingMode_ && body_.snapshot().tick>=pendingMode_->first) pendingMode_.reset();
         const bool enabled=pendingMode_ ? pendingMode_->second:control_.enabled();
+        if ((mods & GLFW_MOD_CONTROL) && (key == GLFW_KEY_K || key == GLFW_KEY_G) &&
+            !control_.binding().profile().supportsHandInteraction) {
+            result_="No hand calibration for this rig";
+            return true;
+        }
         if (key==GLFW_KEY_K && (mods&GLFW_MOD_CONTROL)) {
             if (mods&GLFW_MOD_SHIFT) { preparationDemo_.stage=0; body_.enqueue(FinishGraspPreparation{body_.snapshot().interaction.action}); }
             else { preparationDemo_.arm=reachArm_; preparationDemo_.start(body_); }
