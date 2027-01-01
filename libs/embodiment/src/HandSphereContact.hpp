@@ -8,6 +8,8 @@ namespace julia::embodiment
     public:
         explicit OpenHandSurface(std::vector<std::array<glm::vec3,3>> triangles);
         glm::vec3 closestPoint(glm::vec3 center) const;
+        // Exact nearest pair in the local frame of the calibrated 36 mm cube.
+        std::pair<glm::vec3,glm::vec3> nearestCube(const glm::mat4& cubeFromWrist) const;
         float radius() const { return radius_; } // About the wrist.
     private:
         struct Face { std::array<glm::vec3,3> points; glm::vec3 min,max; };
@@ -27,6 +29,8 @@ namespace julia::embodiment
         // batch of digit trials or checks one sample of the combined stroke.
         std::optional<SphereHandStroke> advancePlan(glm::vec3 center,float radius);
         void cancelPlan() { plan_.reset(); }
+        CubeContacts measureCube(std::span<const glm::mat4> globals,const glm::mat4& wristFromCube,
+            bool releasing=false);
         SphereContacts measure(std::span<const glm::mat4> globals,glm::vec3 center,float radius,
             bool releasing=false);
     private:

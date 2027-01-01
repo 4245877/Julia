@@ -1,4 +1,5 @@
 #include "julia/embodiment/BodyProfile.hpp"
+#include "julia/embodiment/HandInteraction.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <bit>
@@ -72,12 +73,34 @@ namespace julia::embodiment
         return h;
     }
 
+    // Import-order topology, geometry and skinning, independent of vertex padding,
+    // UVs and lighting. Only required when a grip was fitted to a specific skin.
+    std::uint64_t bodySkinFingerprint(const model::ModelAsset& asset)
+    {
+        std::uint64_t h=14695981039346656037ull;
+        const auto word=[&](std::uint32_t w) { h^=w; h*=1099511628211ull; };
+        for (const auto& m:asset.meshes()) {
+            if (m.material.toonKind!=model::ToonMaterialKind::Skin) continue;
+            word(static_cast<std::uint32_t>(m.vertices.size()));
+            for (const auto& v:m.vertices) {
+                for (int k=0;k<3;++k) word(std::bit_cast<std::uint32_t>(v.position[k]));
+                for (int k=0;k<4;++k) {
+                    word(static_cast<std::uint32_t>(v.boneIds[k]));
+                    word(std::bit_cast<std::uint32_t>(v.boneWeights[k]));
+                }
+            }
+            word(static_cast<std::uint32_t>(m.indices.size()));
+            for (auto index:m.indices) word(index);
+        }
+        return h;
+    }
+
     std::vector<BindingIssue> validateBodyProfile(const BodyProfile& p, const model::ModelAsset& asset)
     {
         std::vector<BindingIssue> issues;
         const auto invalid=[&](const std::string& m) { issues.push_back({BindingError::InvalidProfile,m}); };
         if (p.name.empty() || p.joints.empty() || !rigid(p.bodyFromResource,true)) invalid("Invalid profile name, joints or body/resource similarity");
-        if (p.supportsHandInteraction && !p.supportsPlantedStance)
+        if ((p.supportsHandInteraction || p.leftSphere || p.leftCube) && !p.supportsPlantedStance)
             invalid("Hand interaction requires a planted-stance calibration");
         std::set<JointId> ids;
         std::set<SegmentId> segments;
@@ -124,6 +147,14 @@ namespace julia::embodiment
             resolve(e.node,asset,issues);
             if (!effectorIds.insert(e.id).second || e.name.empty() || !rigid(e.frameInBodyBind)) invalid("Invalid effector: " + e.name);
         }
+        if (bool(p.leftHand)!=(p.leftSphere || p.leftCube) || (p.leftHand && p.supportsHandInteraction))
+            invalid("Calibrated left grips require a shared hand and no manual interaction");
+        if (p.leftHand && p.leftHand->skinFingerprint!=bodySkinFingerprint(asset))
+            invalid("Skin differs from calibrated resource: " + p.name);
+        if (p.leftSphere && !effectorIds.contains(EffectorId::LeftSphereGrip))
+            invalid("A left sphere calibration requires LeftSphereGrip");
+        if (p.leftCube && !effectorIds.contains(EffectorId::LeftGrip))
+            invalid("A left cube calibration requires LeftGrip");
         if (p.rigFingerprint==0 || p.rigFingerprint!=bodyRigFingerprint(asset))
             issues.push_back({BindingError::IncompatibleRig,"Rig fingerprint differs from calibrated resource: " + p.name});
         return issues;

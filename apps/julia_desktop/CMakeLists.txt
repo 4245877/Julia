@@ -53,6 +53,9 @@ target_compile_definitions(julia_desktop
     PRIVATE
         JULIA_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
+if(WIN32)
+    target_link_libraries(julia_desktop PRIVATE bcrypt)
+endif()
 
 set_property(TARGET julia_desktop PROPERTY
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"

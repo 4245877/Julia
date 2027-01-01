@@ -10,6 +10,10 @@ namespace julia::embodiment
     namespace
     {
         constexpr std::uint64_t objectNamespace=1ull<<63;
+        const LeftCubeCalibration* cubeCalibration(const BodyProfile& profile,const InteractionShape& shape)
+        {
+            return std::holds_alternative<world::Box>(shape) ? profile.leftCube.get():nullptr;
+        }
         // Absolute phalanx angles in the palm frame, calibrated on bare skin.
         // Fingers meet the distal face; the thumb opposes
         // along the adjacent side face.
@@ -151,9 +155,8 @@ namespace julia::embodiment
         pose.thumb=mixAngles(from.thumb,to.thumb,weight);
         return pose;
     }
-    HandPose SphereHandStroke::sample(float progress) const
+    HandPose HandStroke::sample(float progress) const
     {
-        const auto open=openHandPose();
         const auto weight=[&](std::size_t d) { return ease(std::clamp(progress/stopTime[d],0.f,1.f)); };
         HandPose pose;
         for (std::size_t d=0;d<pose.fingers.size();++d) pose.fingers[d]=mixAngles(open.fingers[d],closed.fingers[d],weight(d));
@@ -227,6 +230,7 @@ namespace julia::embodiment
             for (unsigned f=0;f<4;++f) {
                 const auto v1=unit(head[f][1]-head[f][0]), v2=unit(head[f][2]-head[f][1]), v3=axis[f][2];
                 a.flexion[f]=unit(glm::cross(v1,a.palmar));
+                a.pip[f]=a.flexion[f];
                 a.bind.fingers[f]={std::asin(std::clamp(glm::dot(v1,a.palmar),-1.f,1.f)),
                     std::atan2(glm::dot(v1,a.radial),glm::dot(v1,a.distal)),
                     signedAngle(v1,v2,a.flexion[f]),signedAngle(v2,v3,a.flexion[f])};
@@ -245,8 +249,19 @@ namespace julia::embodiment
             a.thumbIp=unit(glm::cross(distal,perpendicular(handVector(thumbIpPad),distal)));
             a.bind.thumb={0,0,0,signedAngle(metacarpal,proximal,a.thumbMcp),signedAngle(proximal,distal,a.thumbIp)};
         }
-        const auto relaxed=relaxedHandPose(), open=openHandPose();
+        const auto* calibration=leftHandCalibration(binding.profile());
+        if (calibration) {
+            // Keep the authored bind angles as the zero of the offsets. Only
+            // their planes of motion differ on this rig.
+            auto& left=anatomy_[0];
+            left.pip=calibration->pip;
+            left.thumbMcp=calibration->thumbMcp;
+            left.thumbIp=calibration->thumbIp;
+            leftOpen_=calibration->open;
+        }
         for (unsigned side=0;side<2;++side) {
+            const auto relaxed=!side && calibration ? calibration->rest:relaxedHandPose();
+            const auto open=!side ? leftOpen_:openHandPose();
             const auto rest=rotations(side,relaxed), wide=rotations(side,open);
             for (std::size_t k=0;k<15;++k) { joints_[side*15+k].rest=rest[k]; joints_[side*15+k].open=wide[k]; }
         }
@@ -260,7 +275,7 @@ namespace julia::embodiment
         for (unsigned f=0;f<4;++f) {
             const auto& t=pose.fingers[f]; const auto& b=a.bind.fingers[f];
             body[f*3]=turn(t.mcpSpread-b.mcpSpread,a.spread)*turn(t.mcpFlexion-b.mcpFlexion,a.flexion[f]);
-            body[f*3+1]=turn(t.pipFlexion-b.pipFlexion,a.flexion[f]);
+            body[f*3+1]=turn(t.pipFlexion-b.pipFlexion,a.pip[f]);
             body[f*3+2]=turn(t.dipFlexion-b.dipFlexion,a.flexion[f]);
         }
         const auto& t=pose.thumb; const auto& b=a.bind.thumb;
@@ -289,7 +304,7 @@ namespace julia::embodiment
         const auto s=index(arm);
         if (!std::isfinite(closure) || closure<0 || closure>1) throw std::invalid_argument("Hand closure outside [0,1]");
         if (!ready(arm)) throw std::invalid_argument("Hand trajectory active; wait for rest");
-        if (s==0 && (grip || !enabled)) { sphereStroke_.reset(); states_[s].articulated.reset(); }
+        if (s==0 && (grip || !enabled)) { stroke_.reset(); states_[s].articulated.reset(); }
         if (!enabled) { states_[s]=HandState{.relaxed=states_[s].relaxed}; from_[s]=goal_[s]=0; elapsed_[s]=duration_[s]=0; return; }
         if (grip) states_[s].grip=*grip;
         blendFrom_[s]=states_[s].blend; blendGoal_[s]=1;
@@ -298,12 +313,12 @@ namespace julia::embodiment
         // One second for every stroke is conservative even for partial travel.
         duration_[s]=from_[s]==closure && states_[s].blend==1 ? 0:120;
     }
-    void HandLayer::closeAroundSphere(SphereHandStroke stroke)
+    void HandLayer::closeWithStroke(HandStroke stroke)
     {
         if (!states_[0].enabled || states_[0].closure!=0 || states_[0].blend!=1)
-            throw std::logic_error("Sphere closing requires the calibrated open hand");
+            throw std::logic_error("Closing requires the calibrated open hand");
         set(ArmSide::Left,1);
-        sphereStroke_=std::move(stroke);
+        stroke_=std::move(stroke);
     }
     void HandLayer::fadeOut(ArmSide arm)
     {
@@ -323,12 +338,12 @@ namespace julia::embodiment
             states_[s].closure=static_cast<float>(from_[s]+(goal_[s]-from_[s])*weight);
             states_[s].blend=static_cast<float>(blendFrom_[s]+(blendGoal_[s]-blendFrom_[s])*weight);
             states_[s].velocity=(states_[s].closure-old)*120;
-            if (s==0 && sphereStroke_) states_[s].articulated=sphereStroke_->sample(glm::mix(from_[s],goal_[s],static_cast<float>(t)));
+            if (s==0 && stroke_) states_[s].articulated=stroke_->sample(glm::mix(from_[s],goal_[s],static_cast<float>(t)));
         } else {
             states_[s].velocity=0;
             if (blendGoal_[s]==0) {
                 states_[s]=HandState{.relaxed=states_[s].relaxed};
-                if (s==0) sphereStroke_.reset();
+                if (s==0) stroke_.reset();
             }
         }
     }
@@ -379,8 +394,14 @@ namespace julia::embodiment
     void HandInteraction::phase(InteractionPhase p,bool geometry)
     {
         observation_.phase=p;
-        if (p!=InteractionPhase::Closing && sphereContact_) sphereContact_->cancelPlan();
-        if (p==InteractionPhase::Retreat) observation_.sphereContacts.reset();
+        if (p!=InteractionPhase::Closing) {
+            closingStarted_=false;
+            if (skinContact_) skinContact_->cancelPlan();
+        }
+        if (p==InteractionPhase::Retreat || (p==InteractionPhase::Cancelling && cancelBeforeAttachment_)) {
+            observation_.sphereContacts.reset();
+            observation_.cubeContacts.reset();
+        }
         if (geometry) {
             contactAllowed_=p==InteractionPhase::Align || p==InteractionPhase::Closing || p==InteractionPhase::Holding ||
                 p==InteractionPhase::Transport || p==InteractionPhase::ReleaseOpening || p==InteractionPhase::Retreat || p==InteractionPhase::ReadyToGrasp;
@@ -394,7 +415,8 @@ namespace julia::embodiment
     }
     void HandInteraction::create(const CreateInteractionBox& c,const world::CollisionScene* scene,double minimumGap)
     {
-        createObject(c.id,c.pose,c.box,interactionCubeLocalGrip,SphereGrasp::Legacy,scene,minimumGap);
+        const auto& cube=control_.binding().profile().leftCube;
+        createObject(c.id,c.pose,c.box,cube ? cube->localGrip:interactionCubeLocalGrip,SphereGrasp::Legacy,scene,minimumGap);
     }
     void HandInteraction::createObject(std::uint64_t id,RigidPose pose,InteractionShape shape,RigidPose localGrip,
         SphereGrasp sphereGrasp,const world::CollisionScene* scene,double minimumGap)
@@ -403,6 +425,10 @@ namespace julia::embodiment
         if (!id || id>=objectNamespace) throw std::invalid_argument("Invalid interactive object ID");
         if (sphereGrasp!=SphereGrasp::Legacy && sphereGrasp!=SphereGrasp::LeftPalmar)
             throw std::invalid_argument("Invalid sphere grasp calibration");
+        const auto& profile=control_.binding().profile();
+        const auto* cube=cubeCalibration(profile,shape);
+        if (!profile.supportsHandInteraction && !cube && !(profile.leftSphere && sphereGrasp==SphereGrasp::LeftPalmar))
+            throw std::invalid_argument("Object outside left hand calibration");
         const auto p=checked(pose),g=checked(localGrip);
         if (const auto* box=std::get_if<world::Box>(&shape)) {
             if (box->halfExtent!=glm::dvec3{InteractionCubeHalfExtent})
@@ -421,11 +447,11 @@ namespace julia::embodiment
                 if (world::clearance(collider,obstacle).gap<=minimumGap)
                     throw std::invalid_argument("Object overlaps environment");
         }
-        if (sphereGrasp==SphereGrasp::LeftPalmar && !sphereContact_) {
+        if ((cube || sphereGrasp==SphereGrasp::LeftPalmar) && !skinContact_) {
             const auto& binding=control_.binding();
-            if (std::ranges::none_of(binding.profile().effectors,[](const auto& e) { return e.id==EffectorId::LeftSphereGrip; }))
+            if (!cube && std::ranges::none_of(binding.profile().effectors,[](const auto& e) { return e.id==EffectorId::LeftSphereGrip; }))
                 throw std::invalid_argument("Left palmar grip frame unavailable");
-            sphereContact_=std::make_unique<HandSphereContact>(binding,hand);
+            skinContact_=std::make_unique<HandSphereContact>(binding,hand);
         }
         object_=candidate; ++generation_;
         observation_={}; observation_.object=object_->handle; phase(InteractionPhase::Idle,true);
@@ -484,7 +510,9 @@ namespace julia::embodiment
         if (!hand.ready(observation_.arm) || !state.enabled || state.closure!=0 || state.blend!=1)
             throw std::invalid_argument("Confirmation requires a fully open, stationary hand");
         closingStarted_=object_->sphereGrasp!=SphereGrasp::LeftPalmar;
-        if (closingStarted_) hand.set(observation_.arm,1);
+        if (const auto* cube=cubeCalibration(control_.binding().profile(),object_->shape))
+            hand.closeWithStroke({cube->closed,HandStroke::StopTimes,hand.leftOpen()});
+        else if (closingStarted_) hand.set(observation_.arm,1);
         observation_.action=action;
         observation_.result.clear(); observation_.reason.clear();
         phase(InteractionPhase::Closing); // Same envelope and allowed pair as ReadyToGrasp.
@@ -589,8 +617,9 @@ namespace julia::embodiment
         if (object_->state==ObjectState::Attached)
             c.carried=CarriedObject{objectNamespace|object_->handle.id,object_->gripEffector(object_->arm),
                 object_->effectorFromObject,object_->shape};
-        else if (c.contactObject && object_->sphereGrasp==SphereGrasp::LeftPalmar)
-            c.openHand=sphereContact_->openSurface();
+        else if (c.contactObject && (object_->sphereGrasp==SphereGrasp::LeftPalmar ||
+            cubeCalibration(control_.binding().profile(),object_->shape)))
+            c.openHand=skinContact_->openSurface();
         return c;
     }
     std::optional<world::SceneObject> HandInteraction::freeCollider() const
@@ -605,6 +634,7 @@ namespace julia::embodiment
         const auto id=object_->gripEffector(observation_.arm);
         const bool palmarSphere=id==EffectorId::LeftSphereGrip;
         const auto& binding=control_.binding();
+        const auto* calibratedCube=cubeCalibration(binding.profile(),object_->shape);
         const auto f=root*binding.effectorFrame(id,globals);
         if (object_->state==ObjectState::Attached) object_->worldPose=rigidPose(f*object_->effectorFromObject);
         observation_.hold=object_->state==ObjectState::Attached ? HoldType::AssistedAttachment:HoldType::None;
@@ -624,12 +654,22 @@ namespace julia::embodiment
             }
             glm::vec3 sphereCenter{0};
             float sphereRadius=0;
-            if (palmarSphere && (p==InteractionPhase::Closing || p==InteractionPhase::ReleaseOpening ||
-                (p==InteractionPhase::Align && r.state==ReachState::Succeeded))) {
+            const bool measureContacts=p==InteractionPhase::Closing || p==InteractionPhase::ReleaseOpening ||
+                object_->state==ObjectState::Attached || p==InteractionPhase::ReadyToGrasp ||
+                (p==InteractionPhase::Align && r.state==ReachState::Succeeded);
+            if (palmarSphere && measureContacts) {
                 const auto wrist=root*binding.jointFrame(JointId::LeftWrist,globals);
                 sphereCenter=glm::vec3{glm::inverse(wrist)*glm::vec4{object_->worldPose.position,1}};
                 sphereRadius=static_cast<float>(std::get<world::Sphere>(object_->shape).radius);
-                observation_.sphereContacts=sphereContact_->measure(globals,sphereCenter,sphereRadius,p==InteractionPhase::ReleaseOpening);
+                observation_.sphereContacts=skinContact_->measure(globals,sphereCenter,sphereRadius,p==InteractionPhase::ReleaseOpening);
+            }
+            if (calibratedCube && measureContacts) {
+                const auto wrist=root*binding.jointFrame(JointId::LeftWrist,globals);
+                observation_.cubeContacts=skinContact_->measureCube(globals,
+                    glm::inverse(wrist)*rigidMatrix(object_->worldPose),p==InteractionPhase::ReleaseOpening);
+                if (p==InteractionPhase::Closing && observation_.cubeContacts->skinGap<=.0002f) {
+                    fail("Cube clearance lost during closure"); return;
+                }
             }
             if (p==InteractionPhase::Handoff) {
                 if (handoffWait_) { handoffWait_=false; return; }
@@ -661,7 +701,7 @@ namespace julia::embodiment
                 }
             } else if (p==InteractionPhase::Closing && hand.ready(observation_.arm)) {
                 if (!closingStarted_) {
-                    if (const auto stroke=sphereContact_->advancePlan(sphereCenter,sphereRadius)) {
+                    if (const auto stroke=skinContact_->advancePlan(sphereCenter,sphereRadius)) {
                         hand.closeAroundSphere(*stroke);
                         closingStarted_=true;
                     }
@@ -676,6 +716,9 @@ namespace julia::embodiment
                 { fail("Attachment conditions not reached"); return; }
                 if (palmarSphere && !observation_.sphereContacts->supporting) {
                     fail("Left hand lost opposed sphere pad contacts before attachment"); return;
+                }
+                if (calibratedCube && !observation_.cubeContacts->supporting) {
+                    fail("Left hand lacks opposed cube face contacts"); return;
                 }
                 // The free object was checked against the body during Align. Verify
                 // the prospective payload against the environment too, before committing.
@@ -692,7 +735,8 @@ namespace julia::embodiment
                 phase(InteractionPhase::Holding,true);
             } else if (p==InteractionPhase::ReleaseOpening) {
                 const bool open=hand.ready(observation_.arm);
-                const bool detach=palmarSphere ? !observation_.sphereContacts->supporting:open;
+                const bool detach=palmarSphere ? !observation_.sphereContacts->supporting:
+                    calibratedCube ? !observation_.cubeContacts->supporting:open;
                 if (object_->state==ObjectState::Attached && detach) {
                     // Keep the actual pose and publish its free collider immediately.
                     object_->state=ObjectState::Free; object_->owner=0; observation_.hold=HoldType::None;

@@ -14,6 +14,11 @@ namespace julia::app
     {
         using namespace embodiment;
         const auto& binding=body.control()->binding();
+        if (const auto& cube=binding.profile().leftCube) {
+            // The reference poses specify LeftGrip, not the centre or axes of the box.
+            const auto grip=interactionDemoPose(binding,ArmSide::Left,inspecting ? 3 : 0,root);
+            return rigidPose(rigidMatrix(grip)*glm::inverse(rigidMatrix(cube->localGrip)));
+        }
         DirectBodyControl q(binding);
         q.setEnabled(true);
         q.setCoordinate(JointId::LeftShoulder,0,inspecting ? .77f:.65f);

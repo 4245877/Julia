@@ -132,8 +132,10 @@ namespace julia::embodiment
             if (context.openHand) {
                 const auto target=std::ranges::find(scene.objects(),context.contactObject,&world::SceneObject::id);
                 if (side!=0 || context.carried || target==scene.objects().end() ||
-                    !std::holds_alternative<world::Sphere>(target->shape))
-                    throw std::invalid_argument("Open hand surface requires the selected free sphere");
+                    !(std::holds_alternative<world::Sphere>(target->shape) ||
+                      (profile.leftCube && std::holds_alternative<world::Box>(target->shape) &&
+                       std::get<world::Box>(target->shape).halfExtent==glm::dvec3{InteractionCubeHalfExtent})))
+                    throw std::invalid_argument("Open hand surface requires a calibrated free object");
                 radius=std::max(radius,armLength+context.openHand->radius()+.000001);
             }
             if (context.fixedLowerForms.size()>7) throw std::invalid_argument("Fixed stance supports up to seven lower forms");
@@ -147,7 +149,9 @@ namespace julia::embodiment
                 for (std::size_t j=0;j<k;++j) if (context.fixedLowerForms[j].id==form.id) throw std::invalid_argument("Duplicate lower-body form ID");
             }
             if (context.handEnvelopes[side]) radius+=.10; // Bounds the enlarged proxy, not the full skinned mesh.
-            if (context.contactObject && !context.carried) {
+            // The open skin has its own bound and distance query. Only the
+            // legacy proximity allowance below needs a generic Grip frame.
+            if (context.contactObject && !context.carried && !context.openHand) {
                 const auto e=findEffector(side==0 ? EffectorId::LeftGrip:EffectorId::RightGrip);
                 if (e==profile.effectors.end()) throw std::invalid_argument("Contact requires calibrated grip");
                 radius=std::max(radius,armLength+glm::length(glm::vec3{e->frameInBodyBind[3]-frame(ids[2])[3]})+.000001);
@@ -269,8 +273,17 @@ namespace julia::embodiment
             if (p.first<forms.size()) {
                 if (context.openHand && p.sceneObject && forms[p.first].id==context.contactHand &&
                     scene.objects()[p.second].id==context.contactObject) {
-                    const auto& sphere=scene.objects()[p.second];
+                    const auto& target=scene.objects()[p.second];
                     const auto wrist=world*binding.jointFrame(JointId::LeftWrist,pose.globals);
+                    if (std::holds_alternative<world::Box>(target.shape)) {
+                        const auto cube=rigidMatrix({glm::vec3{target.position},glm::quat{target.rotation}});
+                        const auto [a,b]=context.openHand->nearestCube(glm::inverse(cube)*wrist);
+                        const auto delta=glm::dmat3{cube}*glm::dvec3{a-b};
+                        const double distance=glm::length(delta);
+                        const auto point=glm::dvec3{cube*glm::vec4{a,1}};
+                        return {distance,point,point-delta,distance>0 ? delta/distance:glm::dvec3{1,0,0}};
+                    }
+                    const auto& sphere=target;
                     const auto center=glm::vec3{glm::inverse(wrist)*glm::vec4{glm::vec3{sphere.position},1}};
                     const auto nearest=context.openHand->closestPoint(center);
                     const auto point=glm::dvec3{wrist*glm::vec4{nearest,1}};

@@ -175,6 +175,11 @@ target_link_libraries(julia_test_ready_cube PRIVATE julia_model_import julia_emb
 add_test(NAME ready_cube COMMAND julia_test_ready_cube "${CMAKE_BINARY_DIR}/verification/artifacts/ready-cube/cpu")
 set_tests_properties(ready_cube PROPERTIES TIMEOUT 90)
 
+add_executable(julia_test_detailed_4a test_detailed_4a.cpp)
+target_link_libraries(julia_test_detailed_4a PRIVATE julia_model_import julia_embodiment julia::warnings)
+add_test(NAME detailed_4a COMMAND julia_test_detailed_4a "${CMAKE_SOURCE_DIR}/deliverables/Detailed-4A/Detailed_4A.fbx")
+set_tests_properties(detailed_4a PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+
 add_executable(julia_test_hand_calibration test_hand_calibration.cpp)
 target_compile_definitions(julia_test_hand_calibration PRIVATE JULIA_TEST_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
 target_link_libraries(julia_test_hand_calibration PRIVATE julia_model_import julia_embodiment julia::warnings)

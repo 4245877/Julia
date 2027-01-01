@@ -35,6 +35,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <bcrypt.h>
 #endif
 
 #ifndef JULIA_ASSET_DIR
@@ -43,9 +44,37 @@
 
 namespace
 {
-    enum class CharacterModel { Original, Detailed };
+    enum class CharacterModel { Original, Detailed, Detailed4A };
     constexpr auto ActiveModel = CharacterModel::Original;
     constexpr auto DetailedModelPath = R"(F:\Work\Raphtalia Model\Raphtalia_v9.fbx)";
+    const auto Detailed4APath = std::filesystem::path{JULIA_ASSET_DIR}.parent_path() /
+        "deliverables" / "Detailed-4A" / "Detailed_4A.fbx";
+
+    // Several experiments have exactly the same rig. Only opt in to the
+    // published resource. Binding also verifies the imported skin and rig.
+    bool isDetailed4A(const std::filesystem::path& file)
+    {
+        std::error_code ec;
+#ifdef _WIN32
+        if (std::filesystem::file_size(file,ec)!=77'328'380 || ec) return false;
+        std::ifstream input(file,std::ios::binary);
+        BCRYPT_HASH_HANDLE hash{};
+        if (!input || BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)<0) return false;
+        unsigned char buffer[65536], digest[32];
+        bool ok=true;
+        while (ok && (input.read(reinterpret_cast<char*>(buffer),sizeof buffer) || input.gcount()))
+            ok=BCryptHashData(hash,buffer,static_cast<ULONG>(input.gcount()),0)>=0;
+        ok=ok && input.eof() && !input.bad() && BCryptFinishHash(hash,digest,sizeof digest,0)>=0;
+        BCryptDestroyHash(hash);
+        if (!ok) return false;
+        std::ostringstream hex;
+        hex << std::hex << std::setfill('0');
+        for (auto byte:digest) hex << std::setw(2) << static_cast<unsigned>(byte);
+        return hex.str()=="68ef24fe18207db61c375e17a3bbcd24148af530c0b6c97c94c04c9302be4022";
+#else
+        return std::filesystem::equivalent(file,Detailed4APath,ec);
+#endif
+    }
 
     std::filesystem::path executableDirectory(const char* executable)
     {
@@ -881,9 +910,9 @@ int main(int argc, char** argv)
     const bool readySphereVerification = argc > 1 && std::string_view{argv[1]} == "--verify-ready-sphere";
     const bool readyCubeVerification = argc > 1 && std::string_view{argv[1]} == "--verify-ready-cube";
     const bool sceneVerification = readySphereVerification || readyCubeVerification;
-    const std::string_view sceneRate=sceneVerification && argc==4 ? argv[3]:"mixed";
-    if (sceneVerification && ((argc!=3 && argc!=4) || (sceneRate!="30" && sceneRate!="144" && sceneRate!="mixed"))) {
-        std::cerr << "Usage: julia_desktop " << argv[1] << " output_directory [30|144|mixed]\n";
+    const std::string_view sceneRate=sceneVerification && argc>=4 ? argv[3]:"mixed";
+    if (sceneVerification && (argc<3 || argc>5 || (sceneRate!="30" && sceneRate!="144" && sceneRate!="mixed"))) {
+        std::cerr << "Usage: julia_desktop " << argv[1] << " output_directory [30|144|mixed [model.fbx]]\n";
         return 2;
     }
     const bool supportVerification = argc > 1 && std::string_view{argv[1]} == "--verify-support";
@@ -923,15 +952,18 @@ int main(int argc, char** argv)
         ? bundledAssets : std::filesystem::path{JULIA_ASSET_DIR};
     // Keep the reference suites on their prepared rig, regardless of the interactive default.
     const bool diagnostic = verification || animationVerification || eyeVerification || displayVerification || bodyVerification;
-    const bool detailed = detailedVerification || (!diagnostic && ActiveModel == CharacterModel::Detailed);
-    std::filesystem::path modelPath = detailed ? std::filesystem::path{DetailedModelPath}
-                                               : assets / "models" / "Raphtalia_prepared.fbx";
+    const auto selected = detailedVerification ? CharacterModel::Detailed :
+        diagnostic ? CharacterModel::Original : ActiveModel;
+    std::filesystem::path modelPath = selected==CharacterModel::Detailed4A ? Detailed4APath :
+        selected==CharacterModel::Detailed ? std::filesystem::path{DetailedModelPath} :
+        assets / "models" / "Raphtalia_prepared.fbx";
     std::filesystem::path settingsPath = executableDir / "display.ini";
     std::optional<julia::desktop::DisplayMode> requestedMode;
     std::optional<bool> requestedTopmost;
     std::optional<int> requestedHeight;
     bool persist = !diagnostic;
-    bool suppliedModel = false;
+    bool suppliedModel = sceneVerification && argc==5;
+    if (suppliedModel) modelPath=argv[4];
     bool idle = detailedVerification, readySphereDemo = false, readyCubeDemo = false;
     for (int i = 1; i < argc && !diagnostic; ++i)
     {
@@ -966,14 +998,14 @@ int main(int argc, char** argv)
         {
             std::cout << "Julia [--desktop|--window] [--topmost|--no-topmost] [--avatar-height 180..720]\n"
                 << "      [--settings path] [--no-save] [--no-eyes] [--idle|--ready-sphere-demo|--ready-cube-demo] [model.fbx]\n"
-                << "A positional model path overrides the build default. --idle enables planted Idle on both Raphtalia rigs.\n"
-                << "Space transitions to/from Ready; Pause freezes simulation. O and grasp demos require calibrated hands.\n"
+                << "A positional model path overrides the build default. --idle works on Original, Detailed v9 and Detailed 4A.\n"
+                << "Space transitions to/from Ready. Pause freezes simulation. O requires Original. Ready demos support Original and 4A.\n"
                 << "--verify-detailed checks the optional v9 model, Idle/Ready and both display modes.\n"
                 << "--ready-sphere-demo runs three left-hand grasp, carry and release cycles from Idle Ready.\n"
                 << "--ready-cube-demo runs three cube inspections.\n"
                 << "During either Ready demo, Ctrl+Delete cancels the arm action. Enter recovers after a resting interruption.\n"
-                << "--verify-ready-sphere output_directory [30|144|mixed] records replay and close-ups.\n"
-                << "--verify-ready-cube output_directory [30|144|mixed] records replay and both display modes.\n"
+                << "--verify-ready-sphere output_directory [30|144|mixed [model.fbx]] records replay and close-ups.\n"
+                << "--verify-ready-cube output_directory [30|144|mixed [model.fbx]] records replay and both display modes.\n"
                 << "F10 switches display mode; F9 toggles desktop always-on-top.\n"
                 << "Right-click the desktop character for Full Window, size, topmost and Exit.\n";
             return 0;
@@ -986,11 +1018,17 @@ int main(int argc, char** argv)
         else { modelPath = argv[i]; suppliedModel = true; }
     }
     if (static_cast<int>(idle)+readySphereDemo+readyCubeDemo>1) { std::cerr << "Select one scene\n"; return 2; }
-    const bool expectV9 = detailed && !suppliedModel;
+    const bool expectV9 = selected==CharacterModel::Detailed && !suppliedModel;
     std::error_code pathError;
-    if (expectV9 && !std::filesystem::exists(modelPath, pathError) && !pathError) {
-        std::cerr << "Detailed model not found: " << modelPath << '\n';
-        return detailedVerification ? 77 : 1;
+    if (!std::filesystem::is_regular_file(modelPath,pathError)) {
+        std::cerr << "Model file not found or inaccessible: " << modelPath << '\n';
+        return detailedVerification && (!pathError || pathError==std::errc::no_such_file_or_directory) ? 77 : 1;
+    }
+    const bool detailed4A = isDetailed4A(modelPath);
+    if (!detailed4A && ((!suppliedModel && selected==CharacterModel::Detailed4A) ||
+        std::filesystem::equivalent(modelPath,Detailed4APath,pathError))) {
+        std::cerr << "Expected the published Detailed 4A FBX (SHA-256 mismatch or read error): " << modelPath << '\n';
+        return 1;
     }
     auto displaySettings = diagnostic
         ? julia::desktop::DisplaySettings{} : julia::desktop::loadDisplaySettings(settingsPath);
@@ -1081,7 +1119,7 @@ int main(int argc, char** argv)
         julia::render_opengl::OpenGLRenderer renderer;
         renderer.initialize(framebufferWidth, framebufferHeight, assets);
 
-        std::cout << "Loading model: " << modelPath.string() << "\n";
+        std::cout << "Loading model: " << modelPath.make_preferred().string() << "\n";
 
         // Both bundled rigged exports contain per-face normals, including the
         // prepared default. Repair these known assets; other models may carry
@@ -1094,8 +1132,9 @@ int main(int argc, char** argv)
                     std::filesystem::path{JULIA_ASSET_DIR} / "models" / name,
                     assetComparisonError);
         };
-        const bool prepared = isBundledAsset("Raphtalia_prepared.fbx");
-        const bool repairFacetedNormals = prepared || isBundledAsset("Raphtalia.fbx");
+        const bool prepared = !detailed4A && isBundledAsset("Raphtalia_prepared.fbx");
+        const bool repairFacetedNormals = !detailed4A && (prepared || isBundledAsset("Raphtalia.fbx"));
+        std::cout << "Import: rebuildSmoothNormals=" << repairFacetedNormals << " omitPreparedGloves=" << prepared << '\n';
         auto asset = julia::model_import::ModelImporter::loadFromFile(modelPath,
             {.rebuildSmoothNormals = repairFacetedNormals, .omitPreparedGloves = prepared});
 
@@ -1115,7 +1154,9 @@ int main(int argc, char** argv)
         auto bodyProfile=julia::embodiment::raphtaliaV9BodyProfile();
         // CLI models select by fingerprint. Report v9 calibration errors against v9 on re-export.
         const bool v9Rig = bodyProfile.rigFingerprint == julia::embodiment::bodyRigFingerprint(*asset);
-        if (!v9Rig && !expectV9)
+        if (detailed4A)
+            bodyProfile=julia::embodiment::detailed4ABodyProfile(*asset);
+        else if (!v9Rig && !expectV9)
             bodyProfile=julia::embodiment::raphtaliaBodyProfile();
         const auto bodyIssues=julia::embodiment::validateBodyProfile(bodyProfile,*asset);
         julia::embodiment::BodyInstance body{1,asset,bodyIssues.empty() ? &bodyProfile:nullptr,!noEyes};
@@ -1137,10 +1178,14 @@ int main(int argc, char** argv)
         const auto& eyes=legacyEyes ? *legacyEyes:body.eyes();
         const auto* bodyControl=body.control();
         const bool handInteraction=bodyControl && bodyProfile.supportsHandInteraction;
+        const bool canGraspSphere=handInteraction || (bodyControl && bodyProfile.leftSphere);
+        const bool canGraspCube=handInteraction || (bodyControl && bodyProfile.leftCube);
         std::cout << "Procedural eyes: " << (eyes.available() ? "ready (188 baked eyelid bones)" : "unavailable for this rig") << '\n';
         if (bodyIssues.empty())
         {
             std::cout << "Body profile: " << bodyProfile.name << '\n';
+            std::cout << "Rig " << bodyProfile.rigFingerprint << " scale=" << glm::length(glm::vec3{bodyProfile.bodyFromResource[0]})
+                << " manual=" << handInteraction << " readySphere=" << canGraspSphere << " readyCube=" << canGraspCube << '\n';
             if (!legacyVerification) {
                 bodyDiagnostics=std::make_unique<julia::desktop::BodyDiagnostics>(body);
                 bodyDiagnostics->overlay=!idle && !readySphereDemo && !readyCubeDemo && !sceneVerification;
@@ -1151,7 +1196,7 @@ int main(int argc, char** argv)
             std::cerr << "Body calibration unavailable:";
             for (const auto& issue:bodyIssues) std::cerr << '\n' << issue.message;
             std::cerr << '\n';
-            if (bodyVerification || expectV9) throw std::runtime_error("Selected body profile could not bind");
+            if (bodyVerification || expectV9 || detailed4A) throw std::runtime_error("Selected body profile could not bind");
         }
         auto fitModel = model.fitToHeightTransform(2.2f);
         // The authored v9 pose looks across +X. Frame the face in both window modes
@@ -1196,14 +1241,16 @@ int main(int argc, char** argv)
             << (waistNode ? ", rig anchor " + model.nodes()[*waistNode].name : ", bounds fallback") << '\n';
 
         std::optional<julia::app::ReadySphereDemo> readySphere;
+        if ((readySphereDemo || readySphereVerification) && !canGraspSphere)
+            throw std::runtime_error("Ready sphere requires a calibrated left sphere grip (Original or Detailed 4A)");
         if (readySphereDemo) {
-            if (!handInteraction) throw std::runtime_error("--ready-sphere-demo requires calibrated hands");
             readySphere.emplace();
             std::cout << "Ready sphere: three left-hand cycles. Pause freezes simulation; Ctrl+Delete cancels the current interaction.\n";
         }
         std::optional<julia::app::ReadyCubeDemo> readyCube;
+        if ((readyCubeDemo || readyCubeVerification) && !canGraspCube)
+            throw std::runtime_error("Ready cube requires a calibrated left cube grip (Original or Detailed 4A)");
         if (readyCubeDemo) {
-            if (!handInteraction) throw std::runtime_error("--ready-cube-demo requires calibrated hands");
             readyCube.emplace();
             std::cout << "Ready cube: three left-hand cycles. Pause freezes simulation. Ctrl+Delete cancels; Enter recovers a resting hold.\n";
         }
@@ -1629,6 +1676,14 @@ int main(int argc, char** argv)
                 const double remaining = 1.0 / 60.0 - (glfwGetTime() - now);
                 if (remaining > 0) glfwWaitEventsTimeout(remaining);
             }
+        }
+        if (!diagnostic && (idle || readySphere || readyCube)) {
+            const auto& timing=scheduler.diagnostics();
+            std::cout << "Scene exit: " << (display.avatar() ? "Desktop Avatar":"Full Window")
+                << ", " << julia::embodiment::idlePhaseName(body.snapshot().idle.phase)
+                << " tick=" << body.snapshot().tick << " overload_frames=" << timing.overloadFrames
+                << " suspended_frames=" << timing.suspendedFrames << " discarded_s=" << timing.discardedSeconds
+                << " GL_error=" << glGetError() << '\n';
         }
         display.save();
         // Callbacks must not outlive the scene objects during stack unwinding.

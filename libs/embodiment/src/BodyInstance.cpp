@@ -55,7 +55,7 @@ namespace julia::embodiment
             player_.setBodyControl(control_.get());
             if (profile->supportsPlantedStance)
                 support_=std::make_unique<LegSupport>(*control_);
-            if (profile->supportsHandInteraction) {
+            if (profile->supportsHandInteraction || profile->leftSphere || profile->leftCube) {
                 interaction_=std::make_unique<HandInteraction>(id_,*control_,*reach_);
                 interaction_->geometryChanged=[this] { rebuildCollision(); };
                 interaction_->validateRest=[this](ArmSide arm,CollisionContext context) { return interactionRest(arm,std::move(context)); };
@@ -390,8 +390,7 @@ namespace julia::embodiment
                 support_->plant(mode->proposed(),matrix(root_),matrix(mode->root()));
                 idle_=std::move(mode);
                 control_->setEnabled(true);
-                // The application rest pose of both hands; the bind pose remains for skinning.
-                if (interaction_) interaction_->hand.setRelaxed(true);
+                if (interaction_) interaction_->hand.setRelaxed(true,binding_->profile().supportsHandInteraction);
                 commitIdlePose();
                 rebuildCollision();
                 invalidatePath("Idle stance planted");
@@ -416,7 +415,8 @@ namespace julia::embodiment
             }
             else if constexpr (std::is_same_v<T,SetIdleHands>)
             {
-                if (!interaction_) throw std::invalid_argument("Hand profile unavailable for this rig");
+                if (!interaction_ || !binding_->profile().supportsHandInteraction)
+                    throw std::invalid_argument("Idle hands unavailable for this rig");
                 const auto phase=idle_ ? idle_->observation().phase:IdlePhase::Disabled;
                 if (phase!=IdlePhase::Idle && phase!=IdlePhase::Resuming)
                     throw std::invalid_argument("Idle hands require moving Idle");
@@ -616,6 +616,9 @@ namespace julia::embodiment
                 std::is_same_v<T,CancelInteraction> || std::is_same_v<T,SetHandClosure> || std::is_same_v<T,FinishGraspPreparation>)
             {
                 if (!interaction_) throw std::invalid_argument("Hand profile unavailable for this rig");
+                if constexpr (std::is_same_v<T,GraspObject> || std::is_same_v<T,SetHandClosure>)
+                    if (!binding_->profile().supportsHandInteraction)
+                        throw std::invalid_argument("This hand requires a prepared left grasp");
                 if constexpr (std::is_same_v<T,CreateInteractionSphere> || std::is_same_v<T,CreateInteractionBox>) {
                     if (collisionScene_ && collisionScene_->objects().size()>=64)
                         throw std::invalid_argument("No scene slot for interactive object");
@@ -874,7 +877,10 @@ namespace julia::embodiment
                 result.hands[k].blend=glm::mix(previous_.hands[k].blend,current_.hands[k].blend,weight);
                 const auto& a=previous_.hands[k].articulated;
                 const auto& b=current_.hands[k].articulated;
-                if (a || b) result.hands[k].articulated=mixHandPose(a.value_or(openHandPose()),b.value_or(openHandPose()),weight);
+                if (a || b) {
+                    const auto open=k==0 ? interaction_->hand.leftOpen():openHandPose();
+                    result.hands[k].articulated=mixHandPose(a.value_or(open),b.value_or(open),weight);
+                }
             }
             interaction_->hand.apply(result.pose.locals,result.hands);
         }

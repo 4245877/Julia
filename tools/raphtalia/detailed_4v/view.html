@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Захват куба левой кистью · Julia 4В</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--bg:#f4f5f2;--ink:#17343b;--gray:#4c656a;--teal:#07665d;--line:#ced9d8}
+body{margin:0;font:16px/1.48 "Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+header{background:#112b34;color:white}header>div,main{width:min(1240px,95%);margin:auto;padding:24px 0}
+h1,h2,figure,p{margin:0}h1{font-size:clamp(27px,3.2vw,44px);font-weight:600;line-height:1.15;letter-spacing:-.03em}
+h2{font-size:19px;font-weight:600;line-height:1.25;margin-bottom:8px}
+.tag{color:#96e2cb;letter-spacing:.1em;font:600 13px/1.5 Consolas,monospace;text-transform:uppercase;margin-bottom:8px}
+.bar,nav,#stages,.line{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.line{justify-content:space-between;gap:10px}
+button{cursor:pointer;border-radius:7px;border:1px solid #b8cbc9;font:600 14px/1.28 "Segoe UI",Arial;background:white;color:var(--ink);padding:8px 12px}
+button:hover{border-color:var(--teal)}button[aria-pressed=true]{background:var(--teal);color:white;border-color:var(--teal)}
+nav button{background:#143942;color:white;border-color:#52747b}nav button:hover{border-color:white}nav button[aria-pressed=true]{background:#a4ecd4;color:#0d3534}
+:focus-visible{outline:3px solid #e69640;outline-offset:2px}#stages{margin-bottom:15px}
+#display{display:grid;grid-template-columns:1fr 1fr minmax(260px,.62fr);gap:12px;margin:12px 0}
+figure,aside,.card{border:1px solid var(--line);border-radius:11px;background:white;overflow:hidden;align-self:start}
+aside,.card{padding:14px 16px}
+figure a{display:block}img,canvas{aspect-ratio:1;display:block;width:100%;height:auto;background:#363636}
+canvas{touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+figcaption{padding:11px 14px;font-size:15px;font-weight:600}.subtle,small{font-size:14px;color:var(--gray)}
+#phase{color:var(--teal);font:600 14px Consolas,monospace;min-height:18px}
+#gap{font-size:29px;letter-spacing:-.03em;line-height:1.3}#wide img{border-radius:6px;margin-top:10px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:14px;margin:10px 0}
+tr>:first-child{text-align:left}th,td{border-bottom:1px solid #dae3e1;padding:6px 4px}th{color:var(--gray);font-weight:500}
+.ok{background:#e1f5ec;color:#12594d;font-weight:600}.fail{color:#ae2b40}
+.item{display:inline-flex;align-items:center;margin-right:16px;font-size:14px}.item::before{content:"";background:var(--swatch);width:11px;height:11px;border-radius:50%;margin-right:6px}
+#legend{margin:12px 0 10px}#notes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:22px 0}
+#notes p+p{margin-top:10px}#interaction{margin-top:8px}.card{align-self:stretch}
+#contact{margin-top:18px}#contact th{white-space:nowrap}#contact th,#contact td{padding:6px 10px}#contact table{min-width:740px}
+#faces{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#faces p{flex:1 1 320px}#plan{width:min(100%,390px);font-size:14px;text-anchor:middle;font-weight:600}
+#refusal{display:grid;grid-template-columns:1fr 1fr 2fr;gap:16px;margin-bottom:22px;align-items:center}
+#refusal img{border-radius:7px}#refusal p{margin-bottom:12px}
+@media(max-width:780px){#refusal{grid-template-columns:1fr 1fr}#refusal>div{grid-column:1/-1}}
+@media(max-width:920px){#display{grid-template-columns:1fr 1fr}aside{grid-column:1/-1;display:flex;gap:15px;align-items:center;flex-wrap:wrap}aside>div{flex:1 1 230px}#wide{flex:0 1 225px}#notes{grid-template-columns:1fr}}
+@media(max-width:590px){#display{grid-template-columns:1fr;gap:8px}.line{align-items:start}button{padding:8px 10px}header>div,main{padding:16px 0}figure{width:100%}aside{display:block}#wide img{max-width:340px;margin:auto}}
+</style>
+<header><div class="line">
+<div><div class="tag">Julia &nbsp; / &nbsp; Detailed 4В &nbsp; / &nbsp; Ребро 36 мм</div><h1>Захват куба левой кистью</h1></div>
+<nav id="groups" aria-label="Серия измерений"></nav></div></header>
+<main>
+<div id="stages" aria-label="Кадр"></div>
+<div class="line">
+  <div id="phase" aria-live="polite"></div>
+  <div class="bar" id="mode"></div>
+</div>
+<div id="display">
+  <figure id="palm"><a target="_blank" rel="noopener"><img alt="Ладонная сторона левой кисти"></a><figcaption>Со стороны ладони</figcaption></figure>
+  <figure id="edge"><a target="_blank" rel="noopener"><img alt="Левая кисть со стороны мизинца"></a><figcaption>Со стороны мизинца</figcaption></figure>
+  <figure id="meshA" hidden><canvas id="a" width="640" height="640" aria-label="Вращаемая кисть с кубом"></canvas><figcaption>Поверхность FBX</figcaption></figure>
+  <figure id="meshB" hidden><canvas id="b" width="640" height="640" aria-label="Вращаемая кисть с диагностикой"></canvas><figcaption id="overlay"></figcaption></figure>
+  <aside>
+    <div><h2 id="title"></h2><div class="subtle">Мин. зазор кожи</div><b id="gap"></b>
+    <div id="state" class="subtle"></div></div>
+    <div id="detail"></div>
+    <a id="wide" target="_blank" rel="noopener"><img alt="Общий план с неподвижной камеры"></a>
+  </aside>
+</div>
+<div id="interaction" class="line" hidden>
+ <div class="bar" id="paint"></div>
+ <div class="bar"><label><input type="checkbox" id="xray" checked> Сквозь кисть</label>
+ <label><input type="checkbox" id="zoom"> Ближе</label><button id="reset">Вернуть ракурс</button></div>
+</div>
+<div class="bar" id="compare" hidden></div>
+<div id="legend"></div>
+<p id="capture" class="subtle"></p>
+<section class="card" id="contact">
+ <div class="line"><h2>Опора на грани куба</h2><small id="policy"></small></div>
+ <div style="overflow:auto"><table><thead><tr><th>Палец</th><th>Участок</th><th>Куб</th><th>Зазор, мм</th><th>До ребра, мм</th><th>Направление</th><th>Нормаль</th><th>Далее 5 мм</th></tr></thead><tbody id="patches"></tbody></table></div>
+ <div id="faces">
+  <svg id="plan" viewBox="0 0 390 200" role="img" aria-label="Ближайшие точки на противоположных гранях"></svg>
+  <p class="subtle">Независимая проверка находит ближайшую точку на дистальном участке каждого пальца. Два косинуса показывают, насколько подушечка и нормаль треугольника обращены к кубу. Последний столбец даёт зазор на расстоянии от 5 мм вдоль фаланги.<br><br>Обе грани показаны в одних координатах. Ось X направлена вправо, Z вверх. Пунктир отстоит на 2 мм от края. Точки с зазором больше 1,8 мм скрыты. Зелёным выделены участки, прошедшие местную проверку. Для общей опоры нужны встречные грани.</p>
+ </div>
+ <p id="secondary" style="margin-top:10px"></p>
+</section>
+<section id="notes">
+ <div class="card"><h2>Условия захвата</h2>
+ <p>Большой палец опирается на грань −Y, указательный, средний и безымянный — на +Y. Для захвата нужны зазоры до 1,15 мм при общем зазоре кожи больше 0,2 мм. При отпускании действует предел 1,8 мм.</p>
+ <p>Отступ от края грани должен составлять не менее 2 мм, оба косинуса — не менее 0,65. Касание угла или ребра в опору не входит.</p>
+ <p id="logic"></p></div>
+ <div class="card"><h2>Как читать снимки</h2>
+ <p>На карте куб скрыт. Цвет передаёт расстояние от поверхности кожи до ориентированного куба. В режиме «3D» можно повернуть кисть и включить просмотр сквозь неё. Для осмотра складки выберите «Площадь» и «Ближе». Круг отмечает грань с наибольшей относительной потерей площади.</p>
+ <p id="deform"></p>
+ <p id="agreement" class="subtle"></p></div>
+ <div class="card"><h2>Проверка зазора</h2><p id="distance"></p>
+ <p>Julia измеряет зазор кисти. Независимый расчёт BVH охватывает всю кожу. Для обоих расчётов учитывается фактический поворот куба. При близких зазорах кадры с минимумом могут отличаться.</p></div>
+ <div class="card"><h2>Положение и опора</h2><p id="placement"></p>
+ <p id="continuity"></p></div>
+</section>
+<section class="card" id="refusal">
+ <a id="noThumb" target="_blank" rel="noopener"><img alt="Закрытая кисть без опоры большого пальца со стороны ладони"></a>
+ <a id="noEdge" target="_blank" rel="noopener"><img alt="Зазор у большого пальца со стороны мизинца"></a>
+ <div><h2>Когда куб остаётся свободным</h2><p id="reason"></p>
+ <p class="subtle">Отдельная проверка отказа через BodyInstance. На крупных планах шириной 169 мм скрыта одежда.</p>
+ <div id="rejectMode" class="bar"></div></div>
+</section>
+<section class="card" id="trace">
+ <div class="line"><h2>Когда Julia разрешает удержание</h2><small>Первый цикл · 120 Гц · независимая шкала тактов</small></div>
+ <p>Синяя линия показывает наибольший зазор четырёх опорных подушечек, зелёная — минимальный зазор кожи. Фон выделяет время прикрепления. График ограничен 3 мм, точные значения видны под ним.</p>
+ <svg id="plot" role="img" aria-label="Зазоры и кинематическое удержание по тактам" viewBox="0 0 1020 164" style="display:block;width:100%;margin-top:10px"></svg>
+ <input type="range" id="cursor" min="0" aria-label="Такт первого цикла" style="width:100%;margin:0;accent-color:var(--teal)">
+ <div id="reading" style="padding:6px 0 10px;font-variant-numeric:tabular-nums"></div>
+ <div id="events" class="bar"></div>
+ <p class="subtle" id="rule" style="margin-top:12px"></p>
+ <details style="margin-top:12px"><summary style="cursor:pointer">Промежуточные кадры BodyDisplay</summary>
+  <p id="sampling" style="margin-top:8px"></p>
+  <div style="overflow:auto"><table style="min-width:640px" id="differences"><thead><tr><th>Фаза</th><th>Такт</th><th>Доля такта</th><th>Прикреплён</th><th>Опора в конце такта</th><th>Опора в кадре</th><th>Зазор, мм</th></tr></thead><tbody id="mismatch"></tbody></table></div>
+ </details>
+</section>
+<p class="subtle" style="margin:16px 0">Таблицы для сверки &nbsp; <a href="Results.csv">Фазы</a> · <a href="cycle.csv">Циклы</a> · <a href="refusals.txt">Проверки отказов</a> · <a href="Measurements.zip">Все измерения</a></p>
+</main>
+<script>
+"use strict";
+const data=/*MEASUREMENTS*/;
+const $=id=>document.getElementById(id);
+const fmt=(n,d=2)=>(+n).toFixed(d).replace(".",",").replace("-","−");
+const groups={frames:"BodyInstance",free:"Свободная кисть"};
+let group=Object.keys(data.groups)[0],view="photo",paint="near",compare="edge",at=0,row;
+const labels={T:"Большой",I:"Указательный",M:"Средний",R:"Безымянный",P:"Мизинец"};
+const near=[["#20ba75","0,2–1,15 мм"],["#f6991f","0–0,2 мм"],["#ee3550","проникновение"]];
+const strain=[["#edba3f","1,5–2×"],["#f16f32","2–3×"],["#ef376c","от 3×"]];
+const area=[["#edba3f","35–50 % площади Bind"],["#f16f32","25–35 %"],["#ef376c","менее 25 %"]];
+function choices(id,values,current,action){
+ const bar=$(id);bar.replaceChildren();
+ for(const [key,name] of Object.entries(values)){
+  const b=document.createElement("button");b.textContent=name;b.type="button";bar.append(b);
+  function mark(){for(const n of bar.children)n.setAttribute("aria-pressed",String(n===b))}
+  if(String(current)===key)mark();
+  b.onclick=()=>{mark();action(key)};
+ }
+}
+function decode(s,type=Uint8Array){
+ const bytes=Uint8Array.from(atob(s),c=>c.charCodeAt(0));return new type(bytes.buffer);
+}
+const tri=decode(data.tri,Uint16Array);
+let yaw=.22,pitch=.12;
+// Orthographic depth buffer. Rotate the three actual box axes and evaluate
+// the analytic signed gap at each rasterized skin point.
+function draw(canvas,overlay){
+ const ctx=canvas.getContext("2d"),h=canvas.width,im=ctx.createImageData(h,h);
+ const px=new Uint32Array(im.data.buffer),depth=new Float32Array(h*h).fill(-1e6);
+ px.fill(0xff363636);
+ const raw=row.vertices??=decode(row.xyz,Int16Array);
+ const fold=paint==="area",tags=fold?(row.folds??=decode(row.area)):(row.tags??=decode(row.strain));
+ const q=new Float32Array(raw.length),n=new Float32Array(raw.length);
+ const zoom=$("zoom").checked,scale=h/(zoom?(fold?60:102):190),cx=Math.cos(yaw),sx=Math.sin(yaw),cy=Math.cos(pitch),sy=Math.sin(pitch);
+ const face=[0,1,2].map(j=>tri[3*row.worst+j]*3);
+ const centroid=(points,k)=>face.reduce((s,i)=>s+points[i+k],0)/3;
+ const focus=fold?[0,1,2].map(k=>.01*centroid(raw,k)):row.center;
+ const [ox,oy,oz]=zoom&&focus.every(v=>Math.abs(v)<170)?focus:[0,74,21];
+ function direction([x,y,z]){
+  const u=cx*z-sx*x;return [cx*x+sx*z,cy*y-sy*u,sy*y+cy*u];
+ }
+ const rot=(x,y,z)=>direction([x-ox,y-oy,z-oz]);
+ const axes=row.axes.map(direction),[iX,iY,iZ]=axes;
+ function proximity(x,y,z){
+  const a=Math.abs(iX[0]*x+iX[1]*y+iX[2]*z)-18;
+  const b=Math.abs(iY[0]*x+iY[1]*y+iY[2]*z)-18;
+  const c=Math.abs(iZ[0]*x+iZ[1]*y+iZ[2]*z)-18;
+  if(Math.max(a,b,c)<0)return 3;
+  const d2=Math.max(a,0)**2+Math.max(b,0)**2+Math.max(c,0)**2;
+  return d2<=.2**2?2:d2<=1.15**2?1:0;
+ }
+ const [bx,by,bz]=rot(...row.center),X=h/2+scale*bx,Y=h/2-scale*by;
+ for(let i=0;i<raw.length;i+=3)q.set(rot(raw[i]*.01,raw[i+1]*.01,raw[i+2]*.01),i);
+ for(let i=0;i<tri.length;i+=3){
+  const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+  const x=q[b]-q[a],y=q[b+1]-q[a+1],z=q[b+2]-q[a+2],u=q[c]-q[a],v=q[c+1]-q[a+1],w=q[c+2]-q[a+2];
+  for(const j of [a,b,c]){n[j]+=y*w-z*v;n[j+1]+=z*u-x*w;n[j+2]+=x*v-y*u}
+ }
+ for(let i=0;i<q.length;i+=3){
+  const x=n[i],y=n[i+1],z=n[i+2],length=Math.hypot(x,y,z)||1;
+  n[i]=.42+.5*Math.max(0,(-.48*x+.56*y+.68*z)/length)+.12*Math.abs(z)/length;
+  q[i]=h/2+q[i]*scale;q[i+1]=h/2-q[i+1]*scale;
+ }
+ const see=overlay&&$("xray").checked?new Uint8Array(h*h):null;
+ const swatch=paint==="near"?[0,0xff7cec48,0xff23a9ff,0xff5230ff]:[0,0xff3fbaed,0xff326ff1,0xff6c37ef];
+ for(let i=0;i<tri.length;i+=3){
+  const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+  const x=q[a],y=q[a+1],z=q[a+2],dx=q[b]-x,dy=q[b+1]-y,ex=q[c]-x,ey=q[c+1]-y,det=dx*ey-ex*dy;
+  if(Math.abs(det)<1e-6)continue;
+  const l=Math.max(0,Math.ceil(Math.min(x,q[b],q[c]))),r=Math.min(h-1,Math.max(x,q[b],q[c]));
+  const t=Math.max(0,Math.ceil(Math.min(y,q[b+1],q[c+1]))),f=Math.min(h-1,Math.max(y,q[b+1],q[c+1]));
+  for(let v=t;v<=f;v++)for(let u=l;u<=r;u++){
+   const A=((u-x)*ey-(v-y)*ex)/det,B=((v-y)*dx-(u-x)*dy)/det;
+   if(A<0||B<0||A+B>1)continue;
+   const k=v*h+u,Z=z+A*(q[b+2]-z)+B*(q[c+2]-z);
+   if(!see&&Z<=depth[k])continue;
+   const flag=!overlay?0:paint!=="near"?tags[i/3]:proximity((u-X)/scale,(Y-v)/scale,Z-bz);
+   if(see)see[k]=Math.max(see[k],flag);
+   if(Z<=depth[k])continue;
+   depth[k]=Z;
+   const m=Math.min(1,n[a]+A*(n[b]-n[a])+B*(n[c]-n[a]));
+   px[k]=swatch[flag]||(overlay?0xff000000|((226*m)<<16)|((211*m)<<8)|(196*m):0xff000000|((178*m)<<16)|((199*m)<<8)|(247*m));
+  }
+ }
+ if(see)for(let i=0;i<px.length;i++)if(see[i])px[i]=swatch[see[i]];
+ if(!overlay){
+  // Rasterize only the visible side of each face pair. Resolve depth
+  // analytically against the skin buffer above, including at the edges.
+  const S=18*Math.sqrt(3)*scale;
+  for(let j=0;j<3;j++){
+   const [nx,ny,nz]=axes[j],a=axes[(j+1)%3],b=axes[(j+2)%3];
+   if(Math.abs(nz)<1e-6)continue;
+   const sign=Math.sign(nz),m=.4+.6*Math.max(0,sign*(-.42*nx+.56*ny+.71*nz));
+   for(let v=Math.max(0,Math.ceil(Y-S));v<=Math.min(h-1,Y+S);v++)for(let u=Math.max(0,Math.ceil(X-S));u<=Math.min(h-1,X+S);u++){
+    const x=(u-X)/scale,y=(Y-v)/scale,z=(18*sign-nx*x-ny*y)/nz,k=v*h+u;
+    if(bz+z<=depth[k])continue;
+    if(Math.abs(a[0]*x+a[1]*y+a[2]*z)>18.00001||Math.abs(b[0]*x+b[1]*y+b[2]*z)>18.00001)continue;
+    depth[k]=bz+z;
+    px[k]=0xff000000|((246*m)<<16)|((169*m)<<8)|(54*m);
+   }
+  }
+ }
+ ctx.putImageData(im,0,0);
+ if(fold){
+  ctx.beginPath();ctx.arc(centroid(q,0),centroid(q,1),18,0,Math.PI*2);
+  ctx.lineWidth=5;ctx.strokeStyle="#143942";ctx.stroke();
+  ctx.lineWidth=2;ctx.strokeStyle="#ffffff";ctx.stroke();
+ }
+}
+function rotate(){draw($("a"),false);draw($("b"),true)}
+for(const canvas of [$("a"),$("b")]){
+ let start;
+ canvas.onpointerdown=e=>{start=[yaw,pitch,e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{
+  if(!start)return;
+  yaw=start[0]+(e.clientX-start[2])*.011;
+  pitch=Math.max(-1.55,Math.min(1.55,start[1]+(e.clientY-start[3])*.011));rotate();
+ };
+ canvas.onlostpointercapture=()=>{start=null};
+}
+$("reset").onclick=()=>{yaw=.22;pitch=.12;$("zoom").checked=false;rotate()};
+$("zoom").onchange=$("xray").onchange=rotate;
+function show(){
+ row=data.groups[group][at];
+ const body=group==="frames",inspect=view==="3d",pair=view==="pair",release=row.phase==="ReleaseOpening";
+ const metric=inspect?paint:"near",file="Views/"+row.file+"_";
+ $("title").textContent=row.label;
+ $("phase").textContent=(body?"Цикл "+row.cycle+" / ":"")+row.phase+" / Такт "+row.tick+" / Кадр "+row.frame;
+ $("gap").textContent=fmt(row.bvh,4)+" мм";$("gap").className=+row.bvh<=.2?"fail":"";
+ $("state").textContent=(body?(+row.attached?"Прикреплён":"Свободен")+" · ":"Стенд · ")+
+  (+(release?row.release_support:row.support)?"есть опора":"без опоры");
+ $("palm").hidden=$("edge").hidden=inspect;
+ $("meshA").hidden=$("meshB").hidden=$("interaction").hidden=!inspect;
+ $("compare").hidden=!pair;
+ $("overlay").textContent={near:"Карта зазора",strain:"Растяжение рёбер",area:"Сжатие граней относительно Bind"}[metric];
+ $("wide").hidden=!body;
+ if(body)$("wide").href=$("wide").querySelector("img").src=file+"wide.webp";
+ if(inspect)rotate();
+ else for(const k of ["palm","edge"]){
+  const left=k==="palm",anchor=$(k).querySelector("a"),img=anchor.querySelector("img");
+  const src=pair?(left?file:"Views/4b_"+row.base.file+"_")+compare:file+(view==="map"?"map_":"")+(left?"thumb":"edge");
+  anchor.href=img.src=src+".webp";
+  img.alt=pair?(left?"Куб 4В":"Сфера 4Б"):(left?"Ладонная сторона":"Со стороны мизинца");
+  $(k).querySelector("figcaption").textContent=pair?(left?"4В · куб, кадр "+row.frame:"4Б · сфера, кадр "+row.base.frame):
+   (left?"Со стороны ладони":"Со стороны мизинца");
+ }
+ $("legend").innerHTML=view==="photo"||pair?"":({near,strain,area})[metric].map(([color,label])=>'<span class="item" style="--swatch:'+color+'">'+label+'</span>').join("");
+ $("capture").textContent=inspect?
+  "Тяните любую кисть для поворота обеих. "+(metric==="area"?"Круг отмечает самую сжатую грань, в том числе за кубом. Включите «Ближе» для осмотра складки.":"Включите «Ближе» для осмотра подушечек.")+" Подсветка сквозь кисть объединяет видимые и скрытые участки.":
+  (pair?"Для сравнения из 4Б выбран кадр «"+row.base.label+"». Пары сопоставлены по событию или по экстремуму показателя. ":"Снимки можно открыть в полном размере. ")+(body?"Ширина крупных планов 190 мм. Общий план снят неподвижной камерой.":"Ширина кадра 169 мм. Одежда скрыта для осмотра кисти.");
+ const base=row.base, padName={pad:"подушечка",flank:"бок",back:"тыл",volar:"ладонная сторона"},feature={face:"грань",edge:"ребро",corner:"угол"};
+ $("policy").textContent=release?"Отпускание · до 1,8 мм":"Захват · до 1,15 мм";
+ const valid=p=>+(release?p.release:p.engage);
+ $("patches").innerHTML=Object.entries(labels).map(([key,name])=>{
+  const p=row.pads[key];
+  return '<tr class="'+(valid(p)?"ok":"")+'"><td>'+key+' · '+name+'</td><td>'+padName[p.surface]+'</td><td>'+feature[p.feature]+' '+p.side+'</td><td>'+fmt(p.gap_mm,3)+'</td><td>'+fmt(p.inset_mm)+'</td><td>'+fmt(p.facing,3)+'</td><td>'+fmt(p.normalToCube,3)+'</td><td>'+(p.gapBeyond5_mm?fmt(p.gapBeyond5_mm,3):"—")+'</td></tr>';
+ }).join("");
+ $("plan").innerHTML=["-Y","+Y"].map((side,j)=>{
+  let svg='<g transform="translate('+(96+198*j)+' 112)"><rect x="-72" y="-72" width="144" height="144" fill="#f4f8f7" stroke="#69848b"/><rect x="-64" y="-64" width="128" height="128" fill="none" stroke="#708990" stroke-dasharray="4 3"/><path d="M-72 0H72M0 -72V72" stroke="#d1dcda"/><text y="-90" fill="#17343b">'+side+'</text>';
+  for(const [key,p] of Object.entries(row.pads)){
+   if(!p.side.includes(side)||+p.gap_mm>1.8)continue;
+   svg+='<g transform="translate('+(4*p.cubeX_mm)+' '+(-4*p.cubeZ_mm)+')"><circle r="11" fill="'+(valid(p)?"#07665d":"#965319")+'"/><text y="5" fill="white">'+key+'</text></g>';
+  }
+  return svg+'</g>';
+ }).join("");
+ $("secondary").hidden=!row.extra.length;
+ $("secondary").textContent="Дополнительные сближения до 1,15 мм не засчитываются как опоры. "+row.extra.map(p=>p.digit+" ("+padName[p.surface]+"), "+feature[p.feature]+" "+p.side+" — "+fmt(p.gap_mm,3)+" мм").join(" · ")+".";
+ $("detail").innerHTML=(pair?
+  '<table><tr><th>Мера</th><th>Куб 4В</th><th>Сфера 4Б</th></tr><tr><td>Зазор, мм</td><td>'+fmt(row.bvh,3)+'</td><td>'+fmt(base.bvh,3)+'</td></tr><tr><td>Площадь</td><td>'+fmt(100*row.minArea,1)+' %</td><td>'+fmt(100*base.minArea,1)+' %</td></tr><tr><td>Большой</td><td>'+fmt(row.thumbStretch,2)+'×</td><td>'+fmt(base.thumbStretch,2)+'×</td></tr></table>':
+  '<table><tr><th>Палец</th><th>мм</th><th>Участок</th></tr>'+Object.entries(labels).map(([key,name])=>{
+   const p=row.pads[key];
+   return '<tr class="'+(valid(p)?"ok":"")+'"><td>'+name+'</td><td>'+fmt(p.gap_mm)+'</td><td>'+p.side+'</td></tr>';
+  }).join("")+'</table>')+'<small>Смыкание <b>'+fmt(100*row.closure,1)+' %</b></small>';
+ $("logic").textContent=body?"AssistedAttachment требует актуального подтверждения, завершения смыкания и повторной проверки опоры. Удержание кинематическое. Силы и трение не моделируются.":
+  "На стенде куб неподвижен. Опора означает выполнение геометрических условий. Прикрепление и перенос здесь выключены.";
+ $("deform").textContent="Максимальное растяжение ребра у большого пальца относительно Bind составляет "+fmt(row.thumbStretch,3)+"× на треугольнике "+row.thumbFace+". Наименьшая относительная площадь по всей кисти — "+fmt(row.minArea*100,3)+" % на треугольнике "+row.areaFace+(row.areaFace===9069?" под средним пальцем":row.areaFace===10815?" у большого пальца":"")+". В режиме «Рёбра» цвет задаёт самое растянутое ребро грани.";
+ $("distance").textContent="В выбранном кадре Julia измерила "+fmt(row.skin_mm,6)+" мм, BVH — "+fmt(row.bvh,6)+" мм.";
+ $("placement").textContent="Центр куба по X, Y, Z в системе запястья — "+[row.x_mm,row.y_mm,row.z_mm].map(v=>fmt(v,3)).join(" / ")+" мм. В мировых координатах — "+row.world.map(v=>fmt(v,3)).join(" / ")+" мм.";
+ $("continuity").textContent=body?
+  "Геометрическая опора по порогу захвата "+(+row.support?"есть":"отсутствует")+", по порогу отпускания "+(+row.release_support?"есть":"отсутствует")+". "+(+row.reported<0?"В снимке BodyInstance нет записи контактов.":"BodyInstance сообщает об "+(+row.reported?"опоре.":"отсутствии опоры."))+" Циклы 1–3 относятся к одному экземпляру. Цикл 4 проверяет другую цель. Нумерация кадров начинается с нуля, такты приведены по часам экземпляра.":
+  "Часы стенда обнуляются на каждом ходе. Кадры охватывают закрытие и обратное движение без смены положения куба.";
+ $("agreement").textContent="Cycles, Detailed_4A.blend, матрицы Julia из FBX. Для "+data.vertices+" вершин на кадр наибольшее расхождение по всем снимкам "+fmt(data.error,6)+" мм. В 3D координаты кожи FBX округлены до 0,01 мм. Для чисел использованы полные данные.";
+}
+function pick(key){
+ group=key;
+ const records=data.groups[group];
+ at=Math.max(0,records.findIndex(r=>r.label.startsWith("Обхват")));
+ choices("stages",records.map(r=>r.label),at,k=>{at=+k;show()});show();
+}
+choices("groups",Object.fromEntries(Object.keys(data.groups).map(k=>[k,groups[k]])),group,pick);
+choices("compare",{thumb:"Со стороны ладони",edge:"Со стороны мизинца"},compare,k=>{compare=k;show()});
+choices("mode",{photo:"С кубом",map:"Карта зазора","3d":"3D",pair:"Сравнить с 4Б"},view,k=>{view=k;show()});
+choices("paint",{near:"Зазор",strain:"Рёбра",area:"Площадь"},paint,k=>{paint=k;show()});
+pick(group);
+const failed=data.refused;
+$("reason").textContent="Кисть достигла цели с ошибкой "+fmt(failed.goal,3)+" мм и "+fmt(failed.angle,4)+"°. Смыкание завершено. Три пальца лежат у грани +Y, но от большого пальца до куба "+fmt(failed.thumb,3)+" мм. Даже при минимальном зазоре кожи "+fmt(failed.skin,3)+" мм захват отклонён. Владелец не назначен.";
+function refusal(mode){
+ for(const [id,angle] of [["noThumb","thumb"],["noEdge","edge"]]){
+  const link=$(id);
+  link.href=link.querySelector("img").src="Views/no_support_0_"+(mode==="map"?"map_":"")+angle+".webp";
+ }
+}
+choices("rejectMode",{photo:"С кубом",map:"Карта зазора"},"photo",refusal);
+refusal("photo");
+const trace=data.trace,slider=$("cursor"),plot=$("plot");
+const xx=i=>12+996*i/(trace.length-1),yy=d=>134-40*Math.min(3,d);
+const path=f=>trace.map((r,i)=>xx(i).toFixed(2)+","+yy(f(r)).toFixed(2)).join(" ");
+const firstHeld=trace.findIndex(r=>r[2]),detached=trace.findIndex((r,i)=>i>firstHeld&&!r[2]);
+plot.innerHTML='<rect y="5" height="130" x="'+xx(firstHeld)+'" width="'+(xx(detached)-xx(firstHeld))+'" fill="#e5f4ef"/>'+
+ [[1.8,"1,80"],[1.15,"1,15"],[.2,"0,20"]].map(([d,t])=>'<path d="M12 '+yy(d)+'h996" stroke="#748a92" stroke-dasharray="5 4"/><text x="24" y="'+(yy(d)-5)+'" fill="#425f69" font-size="14">'+t+' мм</text>').join("")+
+ '<polyline fill="none" stroke="#2c5fab" stroke-width="2.8" points="'+path(r=>Math.max(...r.slice(7,11)))+'"/>'+
+ '<polyline fill="none" stroke="#087869" stroke-width="2.8" points="'+path(r=>r[6])+'"/>'+
+ [0,firstHeld,detached,trace.length-1].map((i,k)=>'<text x="'+xx(i)+'" y="158" text-anchor="'+(k===0?'start':k===3?'end':'middle')+'" font-size="15" fill="#39505b">'+trace[i][1]+'</text>').join("")+
+ '<path id="marker" stroke="#d76721" stroke-width="3" d="M0 3V138"/>';
+slider.max=trace.length-1;
+function seek(i){
+ slider.value=i;
+ $("marker").setAttribute("transform","translate("+xx(i)+" 0)");
+ const [phase,tick,held,engage,release,reported,skin,index,middle,ring,thumb,closure]=trace[i];
+ const support=phase==="ReleaseOpening"?release:engage;
+ $("reading").textContent="Такт "+tick+" · "+phase+" · "+(held?"прикреплён":"свободен")+" · "+(support?"есть опора":"без опоры")+
+ " · смыкание "+fmt(closure*100,1)+" % · кожа "+fmt(skin,3)+" мм · подушечки от указательного до безымянного и большой, мм — "+[index,middle,ring,thumb].map(d=>fmt(d,3)).join(" / ");
+}
+for(const [caption,i] of [["Готовность",0],["Первая опора",trace.findIndex(r=>r[3])],["Захват",firstHeld],
+ ["Перенос",Math.floor((trace.findIndex(r=>r[0]==="Transport")+trace.findLastIndex(r=>r[0]==="Transport"))/2)],["Выход из допуска захвата",trace.findIndex((r,i)=>i>firstHeld&&!r[3])],["Отрыв",detached],["Отвод",trace.length-1]]){
+ const b=document.createElement("button");b.textContent=caption;b.onclick=()=>seek(i);$("events").append(b);
+}
+const heldTick=trace[firstHeld][1],offTick=trace[detached][1],loss=trace.find((r,i)=>i>firstHeld&&!r[3])[1];
+$("rule").textContent="Первая опора на такте "+trace.find(r=>r[3])[1]+", прикрепление на такте "+heldTick+". "+(loss<offTick?"С "+loss+" по "+(offTick-1)+" включительно удержание сохраняется благодаря порогу отпускания. ":"")+"В промежуточных кадрах статус относится к концу такта. Число расхождений с видимой геометрией — "+data.display.diff.length+".";
+$("sampling").textContent="В первом цикле проверено "+data.display.count+" промежуточных поз. Минимальный зазор кисти по Julia — "+fmt(data.display.gap,4)+" мм."+(data.display.diff.length?" Ниже приведены все расхождения статуса опоры с геометрией интерполированной позы.":"");
+$("differences").hidden=!data.display.diff.length;
+const yes=x=>+x?"да":"нет";
+$("mismatch").innerHTML=data.display.diff.map(r=>'<tr><td>'+r.phase+'</td><td>'+r.to_tick+'</td><td>'+fmt(r.alpha)+'</td><td>'+yes(r.attached)+'</td><td>'+yes(r.reported)+'</td><td>'+yes(r.phase==="ReleaseOpening"?r.release_support:r.support)+'</td><td>'+fmt(r.skin_mm,4)+'</td></tr>').join("");
+slider.oninput=()=>seek(+slider.value);seek(firstHeld);
+</script>
+</html>

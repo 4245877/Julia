@@ -83,7 +83,7 @@ namespace julia::embodiment
         std::uint64_t contactObject=0;
         std::optional<CarriedObject> carried;
         std::array<bool,2> handEnvelopes{};
-        // Frozen open skin for the named palmar hand/sphere pair during arm travel.
+        // Frozen open skin for the selected hand/object pair during arm travel.
         std::shared_ptr<const OpenHandSurface> openHand;
     };
     // Immutable path/control/scene snapshot, resumable at individual pair queries.

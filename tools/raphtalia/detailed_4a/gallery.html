@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кисти Detailed 4А · Julia</title>
+<style>
+:root{--ink:#17252c;--muted:#4e6167;--line:#cdd6d3;--green:#07665d;--paper:#f7f8f4}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 "Segoe UI",Arial,sans-serif}main,header>div,footer{margin:auto;width:min(1160px,92%)}header{background:#14272c;color:#fafbf8}header>div{padding:28px 0 34px}
+h1,h2,h3,p,figure{margin:0}h1,h2,h3{line-height:1.14;font-weight:620;text-wrap:balance}h1{font-size:clamp(36px,5vw,66px);letter-spacing:-.04em;margin:23px 0 14px}h2{font-size:clamp(26px,3.2vw,39px);letter-spacing:-.03em;margin-bottom:12px}h3{font-size:21px;margin:22px 0 8px}p{max-width:90ch;color:var(--muted);margin:8px 0 16px}header p{color:#d7e5e2;font-size:18px;max-width:78ch}nav, .bar,.line,.foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px}nav,.line,.foot{justify-content:space-between}nav{margin-top:14px;justify-content:flex-start;gap:22px}a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:4px}header a{color:#92dfc6}.eyebrow, .number{font:600 13px/1.5 Consolas,monospace;text-transform:uppercase;letter-spacing:.12em;color:#92dfc6}.number{color:var(--green);display:block;margin-bottom:9px}.stats,.cols,.photos{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(4,1fr);padding:20px 0 24px;border-bottom:1px solid var(--line)}
+.stats b{display:block;font-size:27px;font-weight:620;font-variant-numeric:tabular-nums}.stats span,figcaption span,small,.caption{font-size:14px;color:var(--muted)}section{padding:35px 0;border-bottom:1px solid var(--line)}.bar{margin:12px 0}button,summary{cursor:pointer;font:inherit}button{line-height:1.35;font-size:15px;font-weight:550;background:#fff;color:var(--ink);border:1px solid #b9c8c3;border-radius:7px;padding:8px 14px;min-height:38px}button:hover{border-color:var(--green);color:var(--green)}button[aria-pressed=true],#play{border-color:var(--green);background:var(--green);color:white}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ed843a;outline-offset:2px}
+.photos:has(figure:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}figure{min-width:0;overflow:hidden;border-radius:12px;background:#fff;border:1px solid var(--line)}img,canvas{width:100%;height:auto;display:block;aspect-ratio:1;object-fit:contain;background:#1a2025}figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;padding:10px 14px}canvas{cursor:grab;touch-action:none}canvas:active{cursor:grabbing}.controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:14px 0}#play{min-width:92px}input[type=range]{accent-color:var(--green);flex:1;min-width:110px}#clock{font-size:14px;font-variant-numeric:tabular-nums}.legend{margin:7px 0 14px;color:var(--muted);font-size:14px}.dot:before{display:inline-block;content:"";width:11px;height:11px;background:var(--col);margin:0 6px 0 11px;border-radius:50%}.dot:first-child:before{margin-left:0}
+.scroll{overflow:auto;margin:15px 0}table{border-collapse:collapse;text-align:right;width:100%;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:9px 12px;border-bottom:1px solid var(--line)}tr>:first-child{text-align:left}th{font-size:14px;color:var(--muted);font-weight:600}thead,.chosen{background:#e5eee8}summary{color:var(--green);font-weight:600}.warning{background:#fff1da;border-left:4px solid #d88d2b;color:#62431c;padding:13px 18px;margin-top:18px;max-width:none}
+footer{padding:24px 0 40px}footer a{margin-right:16px}.cols>div{padding-right:12px}.box{background:#e8f1ee;border:1px solid #ccdad5;border-radius:12px;padding:16px 20px}.box h3{margin-top:0}.box p{margin-bottom:0}
+@media(min-width:1000px) and (max-height:850px){.photos,.cols.viewer{max-width:940px;margin-left:auto;margin-right:auto}.photos:has(figure:nth-child(3)){max-width:100%}}
+@media(max-width:760px){.stats{grid-template-columns:1fr 1fr;gap:10px}.cols:not(.viewer),.photos:has(figure:nth-child(3)){grid-template-columns:1fr}button{font-size:14px;padding:7px 10px}.photos,.cols{gap:8px}figcaption{padding:8px 9px;font-size:14px}figcaption span{font-size:12px}nav{gap:12px}#clock{width:100%}section{padding:24px 0}}
+@media print{section{break-inside:avoid}nav,.controls,button{display:none}body{background:white}header{background:#fff}header,header p{color:var(--ink)}}
+</style></head>
+<body>
+<header><div>
+<div class="line"><span class="eyebrow">Julia &nbsp; / &nbsp; Detailed &nbsp; / &nbsp; 04А</span><span>FBX · CPU &nbsp; / &nbsp; Blender 5.3.1</span></div>
+<h1>Кисти без предметов</h1>
+<p>Левый большой палец освобождён от перемычек с ладонью и безымянным. Справа четыре пальца по-прежнему связаны общей поверхностью. Рабочий диапазон проверен на экспериментальном стенде.</p>
+<nav><a href="#motion">Движение</a><a href="#hands">Снимки</a><a href="#results">Измерения</a><a href="#cloth">У бедра</a><a href="#decision">Границы применения</a></nav>
+</div></header>
+<main>
+<div class="stats">
+<div><b>605 из 605</b><span>отсчётов без самопересечений¹</span></div>
+<div><b>2 × 42</b><span>одиночных пробы из Bind и покоя</span></div>
+<div><b>0,00145 мм</b><span>макс. разница Julia и Blender</span></div>
+<div><b>75 + 76</b><span>совпавших поз и исходов Reach</span></div>
+</div>
+<section id="motion">
+<span class="number">01 / Вершины Julia</span>
+<h2>Как движется поверхность</h2>
+<p>Нажмите «Пуск» или перемещайте ползунок. Потяните любую кисть для поворота обеих. Цвет показывает изменение площади грани относительно Bind своего ресурса. Розовым отмечены грани из пересекающихся пар на двух статических сравнениях.</p>
+<div id="modes" class="bar"></div>
+<div class="line"><div id="styles" class="bar"></div><button id="reset">Вид с ладони</button></div>
+<div class="legend" id="legend"><span class="dot" style="--col:#eb5939">рост более 50%</span><span class="dot" style="--col:#3495db">потеря более 50%</span><span class="dot" style="--col:#ef37a5">самопересечение</span> <label hidden id="overlay"><input type="checkbox" id="xray"> Подсветить также пересечения внутри кисти</label></div>
+<div class="legend" hidden id="weights"><span class="dot" style="--col:#ff7b55">большой</span><span class="dot" style="--col:#56b3fb">указательный</span><span class="dot" style="--col:#59c89a">средний</span><span class="dot" style="--col:#efb439">безымянный</span><span class="dot" style="--col:#c98fff">мизинец</span> · серым показано остальное, цвета смешиваются по весам</div>
+<div class="cols viewer">
+<figure><canvas width="512" height="512" id="hand0" aria-label="Левая кисть или первый вариант сравнения"></canvas><figcaption id="label0"></figcaption></figure>
+<figure><canvas width="512" height="512" id="hand1" aria-label="Правая кисть или второй вариант сравнения"></canvas><figcaption id="label1"></figcaption></figure>
+</div>
+<div class="controls"><button id="play">Пуск</button><input id="time" type="range" min="0" max="90" step="1" value="30" aria-label="Положение в переходе"><span id="clock"></span></div>
+<p class="caption">¹ Два цикла на теле в Bind. BVH проверен на 120 Гц по вершинам после CPU-скиннинга. Здесь показан каждый четвёртый отсчёт, точность записи 0,01 мм. Для просмотра выделены 5 930 вершин кистей, освещение рассчитано по геометрии. Базовые нормали и текстуры можно оценить на снимках ниже.</p>
+</section>
+<section id="hands">
+<span class="number">02 / Blender · Cycles</span><h2>Сравнение в свободном пространстве</h2>
+<div class="bar" id="tabs"></div><div class="bar" id="poses"></div><div class="bar" id="views"></div>
+<div class="photos" id="photos"></div>
+<p id="insight"></p>
+<p class="caption">Открыть снимок в полном размере можно щелчком. Во всех видах одинаковый масштаб 185 мм и положение из lateral. Локальные углы перенесены через матрицу запястья. Внешние ограничения и эталон кадра 3 выключены. В таблицах область для ΔS охватывает всю кисть.</p>
+<details id="angleBox"><summary>Фактические углы и направления кончиков для выбранной позы</summary>
+<div class="scroll"><table><thead><tr><th>Палец</th><th>Основание °</th><th>Разведение °</th><th>Средний °</th><th>Конец °</th><th>R</th><th>D</th><th>P</th><th>К оси °</th></tr></thead><tbody id="angles"></tbody></table></div>
+<p class="caption">Первые два угла заданы в системе кисти, два следующих — пространственные углы между соседними звеньями. Для большого пальца это CMC, MCP и IP. R, D, P — компоненты единичного направления от последнего сустава к маркеру кончика в сторону большого пальца, вдоль ладони и наружу со стороны ладони. Последний столбец показывает отклонение от оси дистальной кости.</p></details>
+</section>
+<section id="results">
+<span class="number">03 / Одинаковые матрицы</span><h2>Почему пришлось разделить левую кисть</h2>
+<p>При прямом применении поз Original на 3Б в покое получилось 213 пар слева, при раскрытии 34. В Bind и при противопоставлении обе руки чистые. Справа при противопоставлении появилось 64 пары с хакама. Эти пробы проводились отдельно от процедурного Idle.</p>
+<div class="scroll"><table><thead><tr><th>Углы 4А</th><th>3Б · пары Л</th><th>Веса · пары Л</th><th>4А · пары Л / П</th><th>ΔS &gt; 50% Л · 3Б → 4А</th><th>ΔS &gt; 50% П</th></tr></thead><tbody>
+<tr><td>Покой</td><td>25</td><td>56</td><td>0 / 0</td><td>568 → 63</td><td>4</td></tr>
+<tr><td>Раскрытие</td><td>62</td><td>76</td><td>0 / 0</td><td>754 → 163</td><td>42</td></tr>
+<tr><td>Частичный сгиб</td><td>1</td><td>48</td><td>0 / 0</td><td>451 → 65</td><td>5</td></tr>
+<tr><td>Противопоставление</td><td>79</td><td>2</td><td>0 / 0</td><td>828 → 151</td><td>2</td></tr>
+</tbody></table></div>
+<p class="caption">Пары кожи в Blender рассчитаны на материале 0 без общих вершин. Нужен положительный вес хотя бы одной кости пальцев на любой вершине пары. В Julia разбиение по областям другое. Для исходного покоя Original слева получено 57 majority, 3 strict и 5 folds. В четырёх новых позах все три счётчика равны нулю. Знаменатель ΔS слева вырос с 5 300 до 6 690 треугольников, справа осталось 5 021.</p>
+<div class="cols"><div><h3>Перемычки и оси</h3>
+<p>Кратчайший путь по рёбрам между маркерами большого и безымянного слева увеличился с 50,76 до 113,13 мм. Число вершин с весами обоих пальцев выше 5% сократилось с 370 до 33. Сохранена перепонка у основания. На правой кисти между безымянным и мизинцем путь всего 4,05 мм. При сгибе правого MCP на 4° из покоя безымянный смещается на 3,33 мм, соседний мизинец на 2,03 мм.</p></div>
+<div><h3>Подушечки и ориентация</h3>
+<p>От раскрытия до противопоставления расстояние между метками большого и указательного меняется слева с 65,01 до 46,61 мм, справа с 58,13 до 26,76 мм. Слева большой палец лучше направлен к указательному, косинус растёт с 0,32 до 0,82. Встречная ориентация подушечек ухудшается с 0,99 до 0,70 слева и с 0,98 до 0,78 справа. Это оценки по участкам кожи, а не измерения зазора вокруг предмета.</p></div></div>
+<p class="warning">На левой кисти при противопоставлении одно ребро в зоне смешанных весов растянуто в 3,59 раза, у пробы только с весами максимум 2,31. В раскрытии сохраняется складка под средним пальцем. Справа видны перемычки вплоть до концевых фаланг и складка большого пальца.</p>
+</section>
+<section id="cloth">
+<span class="number">04 / Контроль 3В</span><h2>Кисть у бедра</h2>
+<p>Поза всего тела фиксирована в каждой паре. Выберите руку для снимков. В таблице приведены обе стороны. p03 — пары кожи и хакама, p23 — пары верхней одежды и хакама. Столбец «Вне пальцев» считает пары p03 на гранях кожи без веса пальцев.</p>
+<div class="line"><div class="bar" id="phase"></div><div class="bar" id="side"></div></div><div class="bar" id="finger"></div>
+<div class="photos" id="fabric"></div>
+<div class="scroll"><table><thead><tr><th>Пальцы</th><th>p03 · 3Б</th><th>p03 · 4А</th><th>Л</th><th>П</th><th>Вне пальцев</th><th>Оценка П, мм</th><th>p23</th></tr></thead><tbody id="clothRows"></tbody></table></div>
+<p>В wristR на тактах 738 / 739 / 740 исходные 296 / 306 / 303 пары переходят в 229 / 228 / 229 при покое пальцев. На 1229 повторяются 306 → 228. При этом на 739 оценка глубины справа растёт с 9,92 до 10,57 мм. Исходные 19,30 мм относятся к такту 360.</p>
+<p class="caption">В статической Relaxed 73 пары 4А сохраняются на коже без веса пальцев. Часть контакта требует изменения пути всей руки. В пяти проверенных состояниях Idle / Ready и девяти срезах Reach p03 и p23 равны нулю. У правого запястья остаются исходные 2–5 пар самой кожи в пяти проверенных положениях. Совпадают и номера граней при выключенных и включённых пальцах.</p>
+</section>
+<section id="decision">
+<span class="number">05 / Решение</span><h2>Граница этапа 4А</h2>
+<div class="cols"><div class="box"><h3>Левая · условно</h3><p>4А подходит для изучения контакта после приёмки. Сначала проверить площадки большого и указательного, ориентацию ладони и подвод вне одежды. Проверенного захвата пока нет.</p></div>
+<div class="box"><h3>Правая · согласованный сгиб</h3><p>Можно испытывать общие движения кисти. Для независимых пальцев нужна локальная проба разделения безымянного и мизинца со сравнением смещения соседа и складок.</p></div></div>
+<p>Калибровка доступна в отдельном CPU-стенде через HandLayer. BodyInstance сохраняет прежнее поведение профиля Detailed_2A/experimental. Grip не добавлен. Desktop, IK и сценарии с предметами не изменены.</p>
+<p class="caption">В Blender сохранены исходные UV и данные пользовательских нормалей старых углов. Изменение геометрии меняет их интерпретацию. При сравнении FBX различается 3 988 направлений нормалей старых углов внутри левой кисти с допуском 10⁻⁵, вне кисти расхождений нет. Новые внутренние грани используют участки соседних островов UV.</p>
+</section></main>
+<footer class="foot"><div><a href="Results.csv">Краткая таблица</a><a href="Measurements.zip">Замеры и исходники</a><a href="resources.sha256">SHA-256</a></div><small>Julia · Detailed.2A · 3095261024504795267</small></footer>
+<script src="Motion.js"></script><script>/*VIEWER*/</script></body></html>

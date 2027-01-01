@@ -1,6 +1,7 @@
 #pragma once
 
 #include "julia/model/ModelAsset.hpp"
+#include <memory>
 #include <span>
 #include <cstdint>
 #include <string>
@@ -51,6 +52,9 @@ namespace julia::embodiment
         NodeLink node;
         glm::mat4 frameInBodyBind{1}; // Independent of the visual bone orientation.
     };
+    struct LeftHandCalibration;
+    struct LeftSphereCalibration;
+    struct LeftCubeCalibration;
     struct BodyProfile
     {
         std::string name;
@@ -61,13 +65,21 @@ namespace julia::embodiment
         std::vector<EffectorDefinition> effectors;
         bool supportsPlantedStance = false;
         bool supportsHandInteraction = false;
+        // One anatomy and aperture for the calibrated left grips. Neither
+        // capability grants legacy grasping or manual hand commands.
+        std::shared_ptr<const LeftHandCalibration> leftHand;
+        std::shared_ptr<const LeftSphereCalibration> leftSphere;
+        std::shared_ptr<const LeftCubeCalibration> leftCube;
     };
     enum class BindingError { MissingNode, AmbiguousNode, WrongParent, InvalidProfile, IncompatibleRig };
     struct BindingIssue { BindingError code{}; std::string message; };
     std::uint64_t bodyRigFingerprint(const model::ModelAsset& asset);
+    std::uint64_t bodySkinFingerprint(const model::ModelAsset& asset);
     std::vector<BindingIssue> validateBodyProfile(const BodyProfile& profile, const model::ModelAsset& asset);
     BodyProfile raphtaliaBodyProfile();
     BodyProfile raphtaliaV9BodyProfile();
+    BodyProfile detailed2ABodyProfile(); // Experimental rig without grip effectors.
+    BodyProfile detailed4ABodyProfile(const model::ModelAsset& asset);
 
     // Immutable calibration resolved against one immutable asset. Must outlive controls.
     class BodyRigBinding

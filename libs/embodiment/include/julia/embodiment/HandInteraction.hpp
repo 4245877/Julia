@@ -71,6 +71,24 @@ namespace julia::embodiment
     HandPose relaxedHandPose();    // Idle rest
     HandPose openHandPose();       // Empty-hand opening and grasp preparation
     HandPose oppositionHandPose(); // Pre-pinch: the thumb pad turned towards the index pad
+    struct LeftHandCalibration
+    {
+        std::uint64_t skinFingerprint = 0; // Rig-compatible exports can differ at the pads.
+        HandPose rest, open; // Absolute HandPose angles including the sculpted bind.
+        // Unit vectors in body bind space, just like HandLayer::Anatomy.
+        std::array<glm::vec3,4> pip;
+        glm::vec3 thumbMcp, thumbIp, thumbPad;
+    };
+    struct LeftSphereCalibration { HandPose limit; };
+    struct LeftCubeCalibration
+    {
+        HandPose closed;
+        RigidPose localGrip; // Object from LeftGrip. The approach axis is independent of the cube faces.
+    };
+    inline const LeftHandCalibration* leftHandCalibration(const BodyProfile& p)
+    {
+        return p.leftHand.get();
+    }
     struct SpherePadContact
     {
         float gap=0, facing=0;
@@ -80,6 +98,18 @@ namespace julia::embodiment
     struct SphereContacts
     {
         std::array<SpherePadContact,5> pads;
+        float skinGap=0, thumbOpposition=0;
+        bool supporting=false;
+    };
+    struct CubePadContact
+    {
+        float gap=0, facing=0, normalFacing=0, inset=0;
+        glm::vec3 point{0}; // Skin point in cube space. +/-Y are the intended support faces.
+        bool supported=false;
+    };
+    struct CubeContacts
+    {
+        std::array<CubePadContact,5> pads;
         float skinGap=0, thumbOpposition=0;
         bool supporting=false;
     };
@@ -104,13 +134,17 @@ namespace julia::embodiment
         std::uint64_t contactObject=0;
         PathCheck geometryCheck; // Latest phase check; historical until dependenciesMatch.
         std::optional<SphereContacts> sphereContacts;
+        std::optional<CubeContacts> cubeContacts;
     };
-    struct SphereHandStroke
+    struct HandStroke
     {
+        static constexpr std::array<float,5> StopTimes{.82f,.91f,.99f,.91f,.95f};
         HandPose closed;
         std::array<float,5> stopTime; // Each digit eases to rest at this fraction of the closing interval.
+        HandPose open=openHandPose();
         HandPose sample(float progress) const;
     };
+    using SphereHandStroke = HandStroke;
     class HandLayer
     {
     public:
@@ -134,6 +168,7 @@ namespace julia::embodiment
         {
             glm::vec3 distal{0}, palmar{0}, radial{0}, spread{0};
             std::array<glm::vec3,4> flexion{}; // shared by MCP, PIP and DIP of each finger
+            std::array<glm::vec3,4> pip{};
             glm::vec3 thumbPalmar{0}, thumbRadial{0}, thumbAxial{0}, thumbMcp{0}, thumbIp{0};
             HandPose bind; // modelled angles; thumb CMC angles are zero by definition
         };
@@ -141,6 +176,7 @@ namespace julia::embodiment
         const auto& joints() const { return joints_; }
         const auto& states() const { return states_; }
         const Anatomy& anatomy(unsigned side) const { return anatomy_.at(side); }
+        const HandPose& leftOpen() const { return leftOpen_; }
         // Local rotations of the 15 joints of one side, in joints() order, reproducing the pose.
         std::array<glm::quat,15> rotations(unsigned side,const HandPose& pose) const;
         void applyPose(std::span<glm::mat4> locals,unsigned side,const HandPose& pose) const;
@@ -148,21 +184,26 @@ namespace julia::embodiment
         void fadeOut(ArmSide arm);
         void advance();
         // Idle owns the relaxed rest pose; reset returns both hands to the exact bind pose.
-        void setRelaxed(bool relaxed) { for (auto& s:states_) s.relaxed=relaxed; }
-        void reset() { states_={}; from_={}; goal_={}; elapsed_={}; duration_={}; blendFrom_={}; blendGoal_={}; sphereStroke_.reset(); }
-        void closeAroundSphere(SphereHandStroke stroke);
+        void setRelaxed(bool relaxed, bool both=true) {
+            states_[0].relaxed=relaxed;
+            states_[1].relaxed=both && relaxed;
+        }
+        void reset() { states_={}; from_={}; goal_={}; elapsed_={}; duration_={}; blendFrom_={}; blendGoal_={}; stroke_.reset(); }
+        void closeWithStroke(HandStroke stroke);
+        void closeAroundSphere(SphereHandStroke stroke) { closeWithStroke(stroke); }
         bool ready(ArmSide arm) const;
         void apply(std::span<glm::mat4> locals) const { apply(locals,states_); }
         void apply(std::span<glm::mat4> locals,const std::array<HandState,2>& states) const;
     private:
         std::size_t nodeCount_=0;
+        HandPose leftOpen_=openHandPose();
         std::vector<Joint> joints_;
         std::array<Anatomy,2> anatomy_{};
         std::array<HandState,2> states_{};
         std::array<float,2> from_{},goal_{};
         std::array<float,2> blendFrom_{},blendGoal_{};
         std::array<unsigned,2> elapsed_{},duration_{};
-        std::optional<SphereHandStroke> sphereStroke_;
+        std::optional<HandStroke> stroke_;
     };
     class HandSphereContact;
     // Single writer, owned by BodyInstance. All reach work uses the existing bounded jobs.
@@ -208,7 +249,7 @@ namespace julia::embodiment
         std::uint64_t reachAction_=0;
         std::uint64_t geometryRevision_=0;
         bool handoffWait_=false, finishingPreparation_=false;
-        std::unique_ptr<HandSphereContact> sphereContact_;
+        std::unique_ptr<HandSphereContact> skinContact_;
         bool closingStarted_=false;
         void createObject(std::uint64_t id,RigidPose pose,InteractionShape shape,RigidPose localGrip,
             SphereGrasp sphereGrasp,const world::CollisionScene* scene,double minimumGap);

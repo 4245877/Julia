@@ -68,6 +68,72 @@ namespace julia::embodiment
                 remember(len>0 ? v+edge*std::clamp(glm::dot(center-v,edge)/len,0.f,1.f):v);
             }
         }
+        constexpr float Half=static_cast<float>(InteractionCubeHalfExtent);
+        struct CubeNearest
+        {
+            float distance2=Infinity;
+            glm::vec3 point{0}, normal{0};
+        };
+        glm::vec3 onCube(glm::vec3 p) { return glm::clamp(p,-Half,Half); }
+
+        // All coordinates are cube-local. Cover the three kinds of closest
+        // pair: triangle vertex / box face, edge / edge and box corner /
+        // triangle face. Separately catch a box edge piercing the triangle.
+        void nearestCubeTriangle(const std::array<glm::vec3,3>& t,CubeNearest& best)
+        {
+            const auto b=bounds(t);
+            const auto lower=glm::max(glm::max(b.min,-b.max)-Half,glm::vec3{0});
+            if (squared(lower)>=best.distance2) return;
+            const auto n=glm::cross(t[1]-t[0],t[2]-t[0]);
+            const auto remember=[&](glm::vec3 p) {
+                const float d=squared(p-onCube(p));
+                if (d<best.distance2) best={d,p,n};
+            };
+            for (int k=0;k<3;++k) {
+                const auto a=t[k], v=t[(k+1)%3]-a;
+                remember(a);
+                // Between successive slab boundaries distance squared is
+                // a single quadratic in the segment parameter.
+                std::array<float,8> cuts{0,1};
+                int count=2;
+                for (int i=0;i<3;++i) if (v[i]!=0)
+                    for (const float side:{-Half,Half}) {
+                        const float u=(side-a[i])/v[i];
+                        if (u>0 && u<1) cuts[count++]=u;
+                    }
+                std::sort(cuts.begin(),cuts.begin()+count);
+                for (int i=1;i<count;++i) {
+                    const float lo=cuts[i-1], hi=cuts[i];
+                    const auto p=a+v*((lo+hi)*.5f);
+                    const auto clamped=onCube(p);
+                    const auto slope=glm::mix(v,glm::vec3{0},glm::equal(p,clamped));
+                    const float den=squared(slope);
+                    remember(a+v*(den>0 ? std::clamp(glm::dot(clamped-a,slope)/den,lo,hi):lo));
+                }
+            }
+            const float n2=squared(n);
+            if (!n2) return;
+            const auto inside=[&](glm::vec3 p) {
+                for (int i=0;i<3;++i)
+                    if (glm::dot(glm::cross(t[(i+1)%3]-t[i],p-t[i]),n)<0) return false;
+                return true;
+            };
+            for (int bits=0;bits<8;++bits) {
+                const glm::vec3 corner{bits&1 ? Half:-Half,bits&2 ? Half:-Half,bits&4 ? Half:-Half};
+                const float d=glm::dot(t[0]-corner,n);
+                if (d*d<best.distance2*n2) {
+                    const auto p=corner+n*(d/n2);
+                    if (inside(p)) remember(p);
+                }
+                if (squared(lower)>0) continue;
+                for (int i=0;i<3;++i) if (!(bits&(1<<i)) && n[i]!=0) {
+                    const float offset=d/n[i];
+                    if (offset<0 || offset>2*Half) continue;
+                    auto p=corner; p[i]+=offset;
+                    if (inside(p)) { best={0,p,n}; return; }
+                }
+            }
+        }
         HandPose sphereFlexionLimit()
         {
             // Local angle limits for the sweep around this sphere. The extra travel
@@ -98,6 +164,17 @@ namespace julia::embodiment
         return best.point;
     }
 
+    std::pair<glm::vec3,glm::vec3> OpenHandSurface::nearestCube(const glm::mat4& cubeFromWrist) const
+    {
+        CubeNearest best;
+        const auto local=[&](glm::vec3 p) { return glm::vec3{cubeFromWrist*glm::vec4{p,1}}; };
+        for (const auto& face:faces_) {
+            const auto& [a,b,c]=face.points;
+            nearestCubeTriangle({local(a),local(b),local(c)},best);
+        }
+        return {best.point,onCube(best.point)};
+    }
+
     HandSphereContact::HandSphereContact(const BodyRigBinding& binding,const HandLayer& hand)
         : binding_(binding),hand_(hand),pose_(binding.asset().skeleton())
     {
@@ -112,7 +189,8 @@ namespace julia::embodiment
             if (j.phalanx!=2) continue;
             const auto f=body*asset.nodes()[j.node].globalBindTransform;
             const auto distal=glm::normalize(glm::vec3{f[1]});
-            const auto pad=j.finger==Thumb ? -.70f*anatomy.radial+.71f*anatomy.palmar:
+            const auto* calibration=leftHandCalibration(binding.profile());
+            const auto pad=j.finger==Thumb ? (calibration ? calibration->thumbPad : -.70f*anatomy.radial+.71f*anatomy.palmar):
                 glm::cross(anatomy.flexion[j.finger],distal);
             padAxes_[j.finger]=glm::inverse(glm::mat3{f})*glm::normalize(pad);
         }
@@ -173,7 +251,7 @@ namespace julia::embodiment
             std::ranges::sort(vertices);
             vertices.erase(std::unique(vertices.begin(),vertices.end()),vertices.end());
         }
-        skin(openHandPose());
+        skin(hand_.leftOpen());
         std::vector<std::array<glm::vec3,3>> open;
         open.reserve(triangles_.size());
         for (const auto& t:triangles_)
@@ -251,6 +329,49 @@ namespace julia::embodiment
         return contacts(center,radius,releasing);
     }
 
+    CubeContacts HandSphereContact::measureCube(std::span<const glm::mat4> globals,
+        const glm::mat4& wristFromCube,bool releasing)
+    {
+        skin(globals);
+        const auto cubeFromWrist=glm::inverse(wristFromCube);
+        for (auto& point:points_) point=glm::vec3{cubeFromWrist*glm::vec4{point,1}};
+        CubeNearest surface;
+        std::array<CubeNearest,5> pads;
+        for (const auto& t:triangles_) {
+            const auto& [a,b,c]=t.vertices;
+            const std::array sample{points_[a],points_[b],points_[c]};
+            if (t.pad<0) nearestCubeTriangle(sample,surface);
+            else {
+                auto& pad=pads[t.pad];
+                nearestCubeTriangle(sample,pad);
+                if (pad.distance2<surface.distance2) surface=pad;
+            }
+        }
+        CubeContacts result;
+        result.skinGap=std::sqrt(surface.distance2); // Zero also rejects penetration.
+        unsigned opposed=0;
+        for (std::size_t d=0;d<pads.size();++d) {
+            const auto& nearest=pads[d];
+            auto& p=result.pads[d];
+            p.point=nearest.point;
+            p.gap=std::sqrt(nearest.distance2);
+            const float side=d==Thumb ? -1.f:1.f;
+            p.inset=Half-std::max(std::abs(p.point.x),std::abs(p.point.z));
+            p.facing=-side*(glm::mat3{cubeFromWrist}*padNormals_[d]).y;
+            p.normalFacing=squared(nearest.normal)>0 ? -side*glm::normalize(nearest.normal).y:0;
+            // Only the interior of the calibrated +/-Y faces counts. In
+            // particular, never use the direction towards the centre here.
+            p.supported=side*p.point.y>=Half && p.inset>=.002f &&
+                p.gap<=(releasing ? ReleaseGap:EngageGap) &&
+                p.facing>=MinimumFacing && p.normalFacing>=MinimumFacing;
+            if (d!=Thumb && p.supported) ++opposed;
+        }
+        // The two face normals are exactly antiparallel.
+        if (opposed && result.pads[Thumb].supported) result.thumbOpposition=-1;
+        result.supporting=result.skinGap>.0002f && result.pads[Thumb].supported && opposed>=3;
+        return result;
+    }
+
     bool HandSphereContact::fingersClear() const
     {
         struct Face { std::array<glm::vec3,3> p; Bounds box; };
@@ -284,7 +405,9 @@ namespace julia::embodiment
     }
     void HandSphereContact::advanceDigits(Plan& plan)
     {
-        const auto open=openHandPose(), limit=sphereFlexionLimit();
+        const auto& sphere=binding_.profile().leftSphere;
+        const auto& open=plan.stroke.open;
+        const auto limit=sphere ? sphere->limit:sphereFlexionLimit();
         const auto finishDigit=[&](float bend) {
             const auto bent=mixHandPose(open,limit,bend);
             if (plan.digit==Thumb) plan.stroke.closed.thumb=bent.thumb;
@@ -319,7 +442,7 @@ namespace julia::embodiment
 
     std::optional<SphereHandStroke> HandSphereContact::advancePlan(glm::vec3 center,float radius)
     {
-        if (!plan_) plan_=Plan{center,radius,{openHandPose(),{.82f,.91f,.99f,.91f,.95f}}};
+        if (!plan_) plan_=Plan{center,radius,{hand_.leftOpen(),HandStroke::StopTimes,hand_.leftOpen()}};
         auto& plan=*plan_;
         if (glm::length(plan.center-center)>.00001f || plan.radius!=radius)
             throw std::runtime_error("Sphere moved relative to the wrist during contact planning");
