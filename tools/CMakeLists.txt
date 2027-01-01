@@ -10,3 +10,7 @@ foreach(audit assimp_audit assimp_morph_audit gpu_pose_audit)
     target_link_libraries(julia_${audit} PRIVATE julia::compiler_options assimp::assimp)
 endforeach()
 target_link_libraries(julia_gpu_pose_audit PRIVATE julia_render_opengl)
+
+add_executable(julia_detailed_2a EXCLUDE_FROM_ALL
+    raphtalia/detailed_2a/check.cpp raphtalia/detailed_2a/reach.cpp)
+target_link_libraries(julia_detailed_2a PRIVATE julia_model_import julia_embodiment julia::warnings)

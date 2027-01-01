@@ -7,7 +7,11 @@
 
 namespace julia::embodiment
 {
-    using ArmCoordinates = std::array<float,6>;
+    // Preserve the six existing slots: shoulder[0..2], flexion, wrist[0..1].
+    // Slot 6 is elbow[1] (forearm roll), zero for profiles without that axis.
+    inline constexpr std::size_t ForearmRollSlot = 6;
+    template<class T> using ArmValues = std::array<T,ForearmRollSlot+1>;
+    using ArmCoordinates = ArmValues<float>;
     enum class PathStatus { Disabled, Clear, Blocked, InitialIntersection, Incomplete, Unreachable, Rejected, NotChecked, Invalidated };
     const char* pathStatusName(PathStatus status);
     struct CollisionSettings

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Julia · Detailed 2Б и 3А · Рукава в движении</title>
+<style>
+__STYLE__
+#stage{max-width:calc(125vh + 12px)}
+#stage.wipe{max-width:66vh}
+#strip{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}
+#strip button{font-size:14px;padding:4px 10px}
+#strip span{font-size:14px;color:#435c61}
+#plot{width:100%;height:56px;background:white;border-radius:6px;display:block;cursor:crosshair;margin:6px 0}
+#metrics{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+#metrics b{font-size:17px}
+footer{margin-top:16px}
+#note{min-height:1.2em}
+#track{max-width:1100px;margin:0 auto}
+@media(max-width:650px){#stage.wipe{max-width:100%}}
+</style>
+<header><div><small>JULIA　 /　 DETAILED　 /　 3А</small><h1>Рукава в движении</h1></div>
+<div class="tag">2Б　→　3А　 /　 61 КОСТЬ</div></header>
+<nav>
+<div class="controls"><button id="prev" aria-label="Предыдущий вид">←</button><select aria-label="Поза и ракурс" id="pose"></select><button id="next" aria-label="Следующий вид">→</button><span id="count"></span></div>
+<div class="mode"><button id="pair" class="active">Рядом</button><button id="wipe">Наложение</button><input id="split" type="range" min="0" max="100" value="50" aria-label="Граница между 2Б и 3А" hidden></div>
+</nav>
+<div id="picks"></div>
+<main id="stage">
+<figure><a target="_blank"><img alt="2Б"></a><figcaption>2Б</figcaption></figure>
+<figure><a target="_blank"><img alt="3А"></a><figcaption>3А</figcaption></figure>
+</main>
+<div class="line"><strong id="origin"></strong><small id="camera"></small></div>
+<div id="note"></div>
+<div id="track">
+<div id="strip"></div>
+<svg viewBox="0 0 1000 60" preserveAspectRatio="none" id="plot" role="img" aria-label="Пары кимоно и хакама в каждом такте"></svg>
+<small id="legend"></small>
+</div>
+<section id="metrics"></section>
+<footer>Слева в числах указана 2Б, справа 3А. Сцены Blender показаны в Cycles с одинаковыми светом и камерой.
+A50 для всей модели вычислен на CPU Julia после загрузки каждого FBX. В зонах рукава A50 получен в Blender.
+Порог составляет 50% от площади треугольника в привязке своей версии. Пересечения считаются по парам треугольников без общих вершин.
+График охватывает каждый такт при 120 Гц. Нажатие на график выбирает ближайший снятый вид. Стрелки клавиатуры переключают виды.
+Для автономного просмотра оставьте каталог Views рядом с этой страницей.</footer>
+<script>
+const views=__VIEWS__, metrics=__METRICS__, tracks=__PATHS__, notes=__NOTES__;
+const by=id=>document.getElementById(id), pose=by('pose'), stage=by('stage'), split=by('split');
+const labels={a50:'A50 · Julia',p23:'Кимоно / хакама',p22:'Кимоно · внутри',p02:'Кожа / кимоно',p03:'Кожа / хакама',
+ p21:'Кимоно / мех',hair:'Кимоно / пряди',p43:'Нога / хакама',a50L:'A50 · рукав L',a50R:'A50 · рукав R',
+ a50cuffL:'A50 · манжета L',a50cuffR:'A50 · манжета R',armholeSelfL:'Пересечения проймы L',armholeSelfR:'Пересечения проймы R'};
+function jump(bar,text,key,active){
+ const b=document.createElement('button');b.textContent=text;
+ b.classList.toggle('active',active);
+ b.onclick=()=>show(views.findIndex(v=>v[0]===key));bar.append(b)
+}
+function timeline(key){
+ const parts=key.match(/^r(\d+)_(\d+)$/), id=parts&&parts[1], data=tracks[id];
+ by('track').hidden=!data;
+ if(!data)return;
+ const tick=Number(parts[2]), scale=994/(data[0].length-1), peak=Math.max(1,...data.flat());
+ const strip=by('strip'), plot=by('plot');
+ strip.replaceChildren();
+ const title=document.createElement('span');title.textContent='Такт';strip.append(title);
+ const frames=views.filter(v=>v[0].startsWith('r'+id+'_'));
+ for(const [k] of frames)jump(strip,k.split('_')[1],k,key===k);
+ const x=t=>3+t*scale;
+ const line=(a,c)=>'<polyline fill="none" stroke="'+c+'" stroke-width="2.5" points="'+a.map((p,t)=>x(t)+','+(55-50*p/peak)).join(' ')+'"/>';
+ plot.innerHTML=line(data[0],'#bc522e')+line(data[1],'#078578')+'<path d="M'+x(tick)+' 0v60" stroke="#142e35" stroke-width="2"/>';
+ plot.onclick=e=>{
+    const t=((e.clientX-plot.getBoundingClientRect().left)/plot.clientWidth*1000-3)/scale;
+    const d=v=>Math.abs(Number(v[0].split('_')[1])-t);
+    show(views.indexOf(frames.reduce((a,b)=>d(a)<d(b)?a:b)))
+ };
+ by('legend').textContent='Кимоно / хакама　·　2Б рыжая, 3А зелёная　·　максимум '+Math.max(...data[0])+' → '+Math.max(...data[1])+' пар　·　'+data[0].length+' тактов со стартом';
+}
+for(const [key,title] of views)pose.add(new Option(title,key));
+let i=0;
+function show(n){
+ i=(n+views.length)%views.length;
+ const [key,title,id,az,size]=views[i], ref=typeof id==='number', test=ref?key:id;
+ pose.selectedIndex=i;
+ by('count').textContent=(i+1)+' / '+views.length;
+ by('origin').textContent=ref?'Blender · кадр '+id:'Julia · BodyInstance → Blender';
+ by('camera').textContent='АЗИМУТ '+az+'°　 /　 ПОЛЕ '+Math.round(size*1000)+' ММ';
+ by('note').textContent=notes[key]||notes[key.split('_')[0]]||'';
+ stage.querySelectorAll('a').forEach((a,k)=>{
+   a.href='Views/'+(k?'3A':'2B')+'/'+key+'.webp';
+   a.firstChild.src=a.href;
+   a.firstChild.alt=(k?'3А':'2Б')+' · '+title;
+ });
+ by('metrics').replaceChildren();
+ if(metrics[test])for(const [m,label] of Object.entries(labels)){
+   const v=metrics[test][m]; if(!v)continue;
+   const div=document.createElement('div');div.className='stat';
+   div.innerHTML='<div>'+label+'</div><b>'+v[0]+' → <span>'+v[1]+'</span></b>';
+   by('metrics').append(div);
+ }
+ timeline(key);
+ const bar=by('picks');bar.replaceChildren();
+ for(const [k,t] of [['r33_204','L −70°'],['r29_91','Обход L'],['r66_123','Ranked R'],['r74_210','R +70°'],['r67_445','Обход R'],['r28_177','Ranked L'],['r75_69','Ключица'],['bind','Bind'],['relaxed','Relaxed'],['idle','Idle'],['ready','Ready'],['elbows','Локти'],['forward','Вперёд'],['lateral','В стороны'],['author','Авторская']]){
+  jump(bar,t,k,k===key||k.includes('_')&&k.split('_')[0]===key.split('_')[0])
+ }
+}
+pose.onchange=()=>show(pose.selectedIndex);
+by('prev').onclick=()=>show(i-1);by('next').onclick=()=>show(i+1);
+function overlay(on){
+ stage.classList.toggle('wipe',on);split.hidden=!on;
+ by('pair').classList.toggle('active',!on);by('wipe').classList.toggle('active',on)
+}
+by('pair').onclick=()=>overlay(false);by('wipe').onclick=()=>overlay(true);
+split.oninput=()=>stage.style.setProperty('--split',split.value+'%');
+document.onkeydown=e=>{
+ if(e.target===pose||e.target===split)return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(i+(e.key==='ArrowRight'?1:-1))}
+};
+split.oninput();show(views.findIndex(v=>v[0]==='r33_204'));
+</script></html>

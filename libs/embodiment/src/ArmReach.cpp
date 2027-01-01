@@ -1,4 +1,5 @@
 #include "julia/embodiment/ArmReach.hpp"
+#include "ArmLayout.hpp"
 #include "PoseIK.hpp"
 #include "julia/runtime/FixedStepScheduler.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -18,10 +19,6 @@ namespace julia::embodiment
             return side == ArmSide::Left ? 0 : 1;
         }
         bool active(ReachState s) { return s == ReachState::Moving || s == ReachState::Settling || s == ReachState::Planning; }
-        std::array<JointId,3> joints(std::size_t s)
-        { return s == 0 ? std::array{JointId::LeftShoulder,JointId::LeftElbow,JointId::LeftWrist} :
-            std::array{JointId::RightShoulder,JointId::RightElbow,JointId::RightWrist}; }
-        constexpr std::array<int,6> jointSlot{0,0,0,1,2,2}, coordinateSlot{0,1,2,0,0,1};
         bool finite(glm::vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
         void validate(const ReachTarget& t)
         {
@@ -62,49 +59,68 @@ namespace julia::embodiment
                 !t.detour.queriesPerTick || t.detour.queriesPerTick>16384 || !t.detour.maxTotalQueries || t.detour.maxTotalQueries>4000000)
                 throw std::invalid_argument("Invalid reach target/limits");
         }
+        using ArmPose = ArmValues<double>;
+        using ArmFrames = std::array<glm::mat4,4>;
+        glm::mat4 rotation(const ArmLayout& arm, std::size_t joint, const ArmPose& q)
+        {
+            glm::mat4 r{1};
+            for (std::size_t k=0;k<arm.count;++k) if (arm.joint[k]==joint)
+                r=glm::rotate(r,static_cast<float>(q[k]),arm.limit(k).axis);
+            return r;
+        }
+        glm::mat4 armFrame(const ArmLayout& arm, const ArmFrames& frames, const ArmPose& q)
+        {
+            auto f=frames[0];
+            for (std::size_t j=0;j<3;++j) f=f*rotation(arm,j,q)*frames[j+1];
+            return f;
+        }
         struct Chain
         {
-            std::array<const JointDefinition*,3> definitions;
-            std::array<double,6> initial{}, lower{}, upper{};
-            glm::mat4 base{1}, upperToElbow{1}, elbowToWrist{1}, wristToEffector{1};
+            ArmLayout arm;
+            ArmPose initial{}, lower{}, upper{};
+            ArmFrames frames;
+            glm::dvec3 rollAxis{0};
             float length1 = 0, length2 = 0, offset = 0;
             mutable unsigned evaluations = 0;
             explicit Chain(const DirectBodyControl& c, const ReachTarget& t)
+                : arm(c.binding(),index(t.arm)), initial(arm.read<double>(c))
             {
                 const auto& b = c.binding();
-                const auto ids = joints(index(t.arm));
-                for (std::size_t j=0;j<3;++j) definitions[j] = &b.profile().joints[b.jointIndex(ids[j])];
-                for (std::size_t k=0;k<6;++k)
+                for (std::size_t k=0;k<arm.count;++k)
                 {
-                    const auto j = static_cast<std::size_t>(jointSlot[k]), d = static_cast<std::size_t>(coordinateSlot[k]);
-                    const auto& coord = definitions[j]->coordinates.at(d);
-                    initial[k] = c.coordinate(ids[j],d); lower[k] = coord.lower; upper[k] = coord.upper;
+                    const auto& coord=arm.limit(k);
+                    lower[k]=coord.lower; upper[k]=coord.upper;
                 }
                 // Frozen torso/clavicle are sampled once. Subsequent trials use just 3 rigid frames.
                 animation::Pose scratch(b.asset().skeleton());
                 c.apply(scratch.locals);
                 animation::computeGlobalTransforms(b.asset().skeleton(),scratch.locals,scratch.globals);
-                base = b.jointFrame(ids[0],scratch.globals) * glm::inverse(rotation(0,initial));
+                const auto& definitions=arm.definitions;
+                frames[0]=b.jointFrame(definitions[0]->id,scratch.globals)*glm::inverse(rotation(arm,0,initial));
+                if (arm.count>ForearmRollSlot && t.task==ReachTask::PositionAndOrientation)
+                    rollAxis=glm::normalize(glm::dvec3{glm::mat3{b.jointFrame(definitions[1]->id,scratch.globals)}*
+                        arm.limit(ForearmRollSlot).axis});
                 const auto f0 = definitions[0]->frameInBodyBind, f1 = definitions[1]->frameInBodyBind,
                     f2 = definitions[2]->frameInBodyBind;
-                upperToElbow = glm::inverse(f0)*f1; elbowToWrist = glm::inverse(f1)*f2;
-                for (const auto& e : b.profile().effectors)
-                    if (e.id == t.effector) wristToEffector = glm::inverse(f2)*e.frameInBodyBind;
-                length1 = glm::length(glm::vec3{upperToElbow[3]});
-                length2 = glm::length(glm::vec3{elbowToWrist[3]});
-                offset = glm::length(glm::vec3{wristToEffector[3]});
+                frames[1]=glm::inverse(f0)*f1; frames[2]=glm::inverse(f1)*f2;
+                const auto& effectors=b.profile().effectors;
+                const auto effector=std::ranges::find(effectors,t.effector,&EffectorDefinition::id);
+                if (effector==effectors.end()) throw std::invalid_argument("Reach effector missing from profile");
+                frames[3]=glm::inverse(f2)*effector->frameInBodyBind;
+                length1 = glm::length(glm::vec3{frames[1][3]});
+                length2 = glm::length(glm::vec3{frames[2][3]});
+                offset = glm::length(glm::vec3{frames[3][3]});
             }
-            glm::mat4 rotation(int joint, const std::array<double,6>& q) const
+            std::size_t dimensions(const ReachTarget& t) const
             {
-                glm::mat4 r{1};
-                for (std::size_t k=0;k<6;++k) if (jointSlot[k] == joint)
-                    r = glm::rotate(r,static_cast<float>(q[k]),definitions[static_cast<std::size_t>(joint)]->coordinates[static_cast<std::size_t>(coordinateSlot[k])].axis);
-                return r;
+                // Position-only retains roll. A wrist pivot also ignores wrist rotations.
+                if (t.task==ReachTask::PositionAndOrientation) return arm.count;
+                return t.effector==EffectorId::LeftWrist || t.effector==EffectorId::RightWrist ? 4 : ForearmRollSlot;
             }
-            glm::vec3 position(const std::array<double,6>& q) const
+            glm::vec3 position(const ArmPose& q) const
             { return glm::vec3{frame(q)[3]}; }
-            glm::mat4 frame(const std::array<double,6>& q) const
-            { ++evaluations; return base*rotation(0,q)*upperToElbow*rotation(1,q)*elbowToWrist*rotation(2,q)*wristToEffector; }
+            glm::mat4 frame(const ArmPose& q) const
+            { ++evaluations; return armFrame(arm,frames,q); }
         };
         glm::quat bodyOrientation(const ReachTarget& t,const std::optional<glm::quat>& body)
         {
@@ -117,7 +133,7 @@ namespace julia::embodiment
         using pose_ik::iteratePose;
         // One bounded DLS iteration; shared by legacy and resumable solvers.
         bool iterate(const Chain& chain, glm::vec3 goal, std::size_t dimensions,
-            std::array<double,6>& q, float& error)
+            ArmPose& q, float& error)
         {
                 const auto p = chain.position(q), residual = goal-p;
                 std::array<glm::vec3,6> jacobian{};
@@ -135,7 +151,7 @@ namespace julia::embodiment
                 }
                 normal += glm::mat3{.000025f}; // 5 mm/rad damping: finite at extension/degenerate directions.
                 const auto dual=glm::inverse(normal)*residual;
-                std::array<double,6> delta{};
+                ArmPose delta{};
                 double largest=.15;
                 for (std::size_t k=0;k<dimensions;++k) { delta[k]=glm::dot(jacobian[k],dual); largest=std::max(largest,std::abs(delta[k])); }
                 bool improved=false;
@@ -301,7 +317,7 @@ namespace julia::embodiment
                 result.coordinates=chain.initial; const auto frame=chain.frame(chain.initial);
                 result.error=glm::length(glm::vec3{frame[3]}-goal);
                 result.angularError=static_cast<float>(glm::length(orientationResidual(bodyOrientation(target,orientation),glm::quat_cast(glm::mat3{frame}))));
-                const auto distance=glm::length(goal-glm::vec3{chain.base[3]});
+                const auto distance=glm::length(goal-glm::vec3{chain.frames[0][3]});
                 if (distance>chain.length1+chain.length2+chain.offset+target.tolerance ||
                     distance<std::max(0.0f,std::abs(chain.length1-chain.length2)-chain.offset)-target.tolerance)
                     result.reason=ReachReason::GeometricRange;
@@ -310,11 +326,10 @@ namespace julia::embodiment
             result.iterations=job.observation().ikIterations; result.evaluations=job.observation().ikEvaluations;
             return result;
         }
-        const float distance = glm::length(goal-glm::vec3{chain.base[3]});
+        const float distance = glm::length(goal-glm::vec3{chain.frames[0][3]});
         const bool geometric = distance > chain.length1+chain.length2+chain.offset+target.tolerance ||
             distance < std::max(0.0f,std::abs(chain.length1-chain.length2)-chain.offset)-target.tolerance;
-        const bool wrist = target.effector == EffectorId::LeftWrist || target.effector == EffectorId::RightWrist;
-        const std::size_t dimensions = wrist ? 4 : 6;
+        const auto dimensions=chain.dimensions(target);
         ArmSolution best; best.coordinates = chain.initial;
         best.error = glm::length(chain.position(best.coordinates)-goal);
         // Previous valid pose is ALWAYS first. Deterministic bounded restarts only on local failure.
@@ -355,14 +370,14 @@ namespace julia::embodiment
         PlanningObservation diagnostic;
         std::vector<ArmSolution> accepted;
         ArmSolution best;
-        std::array<double,6> q{};
+        ArmPose q{};
         float error=0;
         unsigned legacySeed=0, extraSeed=0, seedIterations=0;
         bool first=true, running=false, complete=false, exhausted=false;
         std::size_t dimensions;
         Impl(const DirectBodyControl& c,const ReachTarget& t,glm::vec3 g,std::optional<glm::quat> o)
             : frozen(c),target(t),goal(g),orientation(bodyOrientation(t,o)),chain(frozen,t),
-              dimensions(t.task==ReachTask::PositionOnly && (t.effector==EffectorId::LeftWrist || t.effector==EffectorId::RightWrist) ? 4:6)
+              dimensions(chain.dimensions(t))
         {
             validate(t);
             if (!c.enabled() || !finite(g)) throw std::invalid_argument("IK search requires direct mode and finite goal");
@@ -370,19 +385,19 @@ namespace julia::embodiment
             best.error=metric(best.coordinates);
             diagnostic.state=diagnostic.stage=PlanningState::GeneratingIK;
         }
-        float metric(const std::array<double,6>& coordinates) const
+        float metric(const ArmPose& coordinates) const
         { return target.task==ReachTask::PositionOnly ? glm::length(chain.position(coordinates)-goal):poseError(chain,coordinates,goal,orientation); }
-        bool reached(const std::array<double,6>& coordinates,float e,float fraction) const
+        bool reached(const ArmPose& coordinates,float e,float fraction) const
         { return target.task==ReachTask::PositionOnly ? e<=target.tolerance*fraction:poseReached(chain,coordinates,goal,orientation,target,fraction); }
         bool admit(ArmSolution solution)
         {
             // Quantize before FK: these are the actual saved/executed endpoint q.
-            const auto ids=joints(index(target.arm));
-            for (std::size_t k=0;k<6;++k) {
-                solution.coordinates[k]=static_cast<float>(solution.coordinates[k]);
+            ArmCoordinates endpoint{};
+            for (std::size_t k=0;k<chain.arm.count;++k) {
+                solution.coordinates[k]=endpoint[k]=static_cast<float>(solution.coordinates[k]);
                 if (!std::isfinite(solution.coordinates[k]) || solution.coordinates[k]<chain.lower[k] || solution.coordinates[k]>chain.upper[k]) return false;
-                frozen.setCoordinate(ids[static_cast<std::size_t>(jointSlot[k])],static_cast<std::size_t>(coordinateSlot[k]),static_cast<float>(solution.coordinates[k]));
             }
+            chain.arm.apply(frozen,endpoint);
             animation::Pose actual(frozen.binding().asset().skeleton()); frozen.apply(actual.locals);
             animation::computeGlobalTransforms(frozen.binding().asset().skeleton(),actual.locals,actual.globals);
             ++diagnostic.fkChecks;
@@ -403,7 +418,7 @@ namespace julia::embodiment
             diagnostic.configurations=static_cast<unsigned>(accepted.size());
             diagnostic.budgetConfigurations=diagnostic.configurations;
             auto& entry=diagnostic.solutions[accepted.size()-1]; entry.error=solution.error; entry.angularError=solution.angularError;
-            for (std::size_t k=0;k<6;++k) entry.coordinates[k]=static_cast<float>(solution.coordinates[k]);
+            entry.coordinates=endpoint;
             return true;
         }
         void finishSeed()
@@ -429,7 +444,7 @@ namespace julia::embodiment
         bool advance(unsigned iterations,unsigned seeds)
         {
             const auto evaluationBegin=diagnostic.ikEvaluations;
-            // Full 6D iterations evaluate six columns and rotation logs. Keep the
+            // Pose iterations evaluate all active columns and rotation logs. Keep the
             // old configured iteration budget as an upper bound, cap work at four/tick.
             if (target.task==ReachTask::PositionAndOrientation) iterations=std::min(iterations,4u);
             diagnostic.tickIterations=diagnostic.tickSeeds=0;
@@ -440,15 +455,29 @@ namespace julia::embodiment
                     --seeds; ++diagnostic.tickSeeds; ++diagnostic.seedAttempts;
                     q=chain.initial;
                     const unsigned seed=first ? legacySeed:extraSeed;
-                    if (seed && seed<9) for (std::size_t k=0;k<dimensions;++k) {
+                    // Reserve paired perturbations for every axis within the same 21 extra seeds.
+                    const unsigned pairedStart=!first && dimensions>ForearmRollSlot ? 7u:9u;
+                    if (seed && seed<pairedStart) for (std::size_t k=0;k<dimensions;++k) {
                         const double fraction=seed==1 ? .5:((seed*(k*2+3))%11+1)/12.0;
                         q[k]=chain.lower[k]+fraction*(chain.upper[k]-chain.lower[k]);
                     }
-                    else if (seed>=9) {
-                        const std::size_t k=((seed-9)/2)%dimensions;
+                    else if (seed>=pairedStart) {
+                        const std::size_t k=((seed-pairedStart)/2)%dimensions;
                         q[k]=std::clamp(q[k]+(seed%2 ? .3:-.3)*(chain.upper[k]-chain.lower[k]),chain.lower[k],chain.upper[k]);
                     }
-                    error=metric(q); seedIterations=0; running=true;
+                    error=metric(q);
+                    if (first && !seed && dimensions>ForearmRollSlot && !reached(q,error,.2f)) {
+                        // Seed with the component of the Body rotation error about the
+                        // current forearm. Avoid moving the elbow for a local twist.
+                        // Keep it only if the combined pose improves, then solve all axes.
+                        auto twist=q;
+                        const auto r=orientationResidual(orientation,glm::quat_cast(glm::mat3{chain.frame(q)}));
+                        constexpr auto k=ForearmRollSlot;
+                        twist[k]=std::clamp(q[k]+glm::dot(r,chain.rollAxis),chain.lower[k],chain.upper[k]);
+                        const auto e=metric(twist);
+                        if (e<error) { q=twist; error=e; }
+                    }
+                    seedIterations=0; running=true;
                 }
                 if (diagnostic.ikIterations>=target.detour.maxIkIterations) { complete=exhausted=true; break; }
                 if (!iterations) break;
@@ -456,7 +485,7 @@ namespace julia::embodiment
                 if (first && error<best.error) { best.error=error; best.coordinates=q; }
                 const bool success=reached(q,error,.2f);
                 if (success && first) { best.error=error; best.coordinates=q; }
-                if (success || !(target.task==ReachTask::PositionOnly ? iterate(chain,goal,dimensions,q,error):iteratePose(chain,goal,orientation,q,error)) || seedIterations==160) { finishSeed(); break; }
+                if (success || !(target.task==ReachTask::PositionOnly ? iterate(chain,goal,dimensions,q,error):iteratePose(chain,goal,orientation,q,error,dimensions)) || seedIterations==160) { finishSeed(); break; }
             }
             if (complete) diagnostic.ikCompletion=exhausted ? IkSearchCompletion::BudgetExhausted:
                 accepted.size()>=target.detour.maxConfigurations ? IkSearchCompletion::ConfigurationLimit:IkSearchCompletion::SeedSetExhausted;
@@ -487,7 +516,7 @@ namespace julia::embodiment
         std::array<bool,4> retired{};
         unsigned configuration=0, direct=0, next=0;
         bool generated=false, quotaHit=false, incomplete=false;
-        std::array<double,6> initial{};
+        ArmPose initial{};
         std::unique_ptr<ArmPathCheckJob> job;
         unsigned phase=0;
         bool hasFallback=false, waiting=false, retarget=false;
@@ -517,7 +546,7 @@ namespace julia::embodiment
         if (validator_ && anyActive()) return true; // Freeze all supported geometry, including the other arm/head.
         for (std::size_t s=0;s<2;++s) if (active(observations_[s].state))
         {
-            const auto ids=joints(s);
+            const auto ids=armJoints(s);
             if (std::find(ids.begin(),ids.end(),joint)!=ids.end() || joint==(s==0 ? JointId::LeftClavicle:JointId::RightClavicle)) return true;
             // Ancestors must stay frozen while either arm owns a trajectory.
             if (joint<=JointId::Chest) return true;
@@ -559,7 +588,7 @@ namespace julia::embodiment
             // Necessary geometric shell test is independent of the arm endpoint at
             // the pending segment boundary; it does not run a multi-start solver.
             const Chain shell(control_,target);
-            const float distance=glm::length(goal-glm::vec3{shell.base[3]});
+            const float distance=glm::length(goal-glm::vec3{shell.frames[0][3]});
             if (distance>shell.length1+shell.length2+shell.offset+target.tolerance ||
                 distance<std::max(0.0f,std::abs(shell.length1-shell.length2)-shell.offset)-target.tolerance)
                 throw ReachTargetUnreachable(reachReasonName(ReachReason::GeometricRange));
@@ -597,10 +626,9 @@ namespace julia::embodiment
             // A replacement of an active action retains q/v/a below.
             if (m.duration==0 || m.tick>=m.duration) m={};
         }
-        const auto ids=joints(s);
         const Chain reference(control_,target);
-        m.frames={reference.base,reference.upperToElbow,reference.elbowToWrist,reference.wristToEffector};
-        for (std::size_t k=0;k<6;++k) m.q[k]=control_.coordinate(ids[static_cast<std::size_t>(jointSlot[k])],static_cast<std::size_t>(coordinateSlot[k]));
+        m.frames=reference.frames;
+        m.q=reference.initial;
         o.action=action; o.epoch=epoch; o.target=target; o.goalBody=goal; o.state=ReachState::Moving; o.reason=ReachReason::None;
         o.goalOrientationBody=orientation;
         o.elbowDirectionBody.reset(); // DirectOnly has no selection stage.
@@ -621,7 +649,7 @@ namespace julia::embodiment
                 const auto pending=m;
                 if (!active(savedObservation.state) || savedMotion.duration==0)
                     throw std::invalid_argument("No bounded motion segment for deferred collision check");
-                for (std::size_t k=0;k<6;++k) m.q[k]=savedMotion.certifiedRoute ? savedMotion.certifiedEndpoint[k]:polynomial(savedMotion.polynomial[k],1);
+                for (std::size_t k=0;k<reference.arm.count;++k) m.q[k]=savedMotion.certifiedRoute ? savedMotion.certifiedEndpoint[k]:polynomial(savedMotion.polynomial[k],1);
                 m.velocity={}; m.acceleration={}; m.lastStepVelocity={};
                 if (!plan(s)) throw std::invalid_argument("No bounded deferred motion segment");
                 status=verify(s,savedMotion.duration-savedMotion.tick); m=pending; // Keep the old certified segment until rest.
@@ -658,22 +686,21 @@ namespace julia::embodiment
     std::vector<ArmCoordinates> ArmReach::samples(const Motion& m)
     {
         std::vector<ArmCoordinates> path(m.duration+1);
-        for (unsigned t=0;t<=m.duration;++t) for (std::size_t k=0;k<6;++k)
+        for (unsigned t=0;t<=m.duration;++t) for (std::size_t k=0;k<m.q.size();++k)
             path[t][k]=static_cast<float>(m.certifiedRoute && t==m.duration ? m.certifiedEndpoint[k]:polynomial(m.polynomial[k],static_cast<double>(t)/m.duration));
         return path;
     }
-    ArmReach::Motion ArmReach::restSegment(std::size_t s,const std::array<double,6>& from,
-        const std::array<double,6>& to,const ReachObservation& proposal) const
+    ArmReach::Motion ArmReach::restSegment(const ArmPose& from,
+        const ArmPose& to,const ReachObservation& proposal) const
     {
         Motion m; m.q=from; m.solution.coordinates=to; m.solution.reason=ReachReason::Reached; m.certifiedRoute=true;
         m.certifiedEndpoint=to;
         const Chain reference(control_,proposal.target);
-        m.frames={reference.base,reference.upperToElbow,reference.elbowToWrist,reference.wristToEffector};
-        const auto ids=joints(s);
+        m.frames=reference.frames;
         // Rest-to-rest quintic. Conservative continuous extrema give a bounded starting
         // duration; validate the actual float samples and both hold ticks as executed.
         double seconds=.25;
-        for (std::size_t k=0;k<6;++k) {
+        for (std::size_t k=0;k<reference.arm.count;++k) {
             const double distance=std::abs(to[k]-from[k]);
             seconds=std::max({seconds,1.875*distance/(proposal.target.maxSpeed*.995),
                 std::sqrt(5.773503*distance/(proposal.target.maxAcceleration*.99))});
@@ -681,14 +708,14 @@ namespace julia::embodiment
         unsigned ticks=30;
         if (seconds/dt>30) ticks+=12*static_cast<unsigned>(std::ceil((seconds/dt-30)/12));
         for (;ticks<=6000;ticks+=12) {
-            for (std::size_t k=0;k<6;++k) {
+            for (std::size_t k=0;k<reference.arm.count;++k) {
                 const double d=to[k]-from[k]; m.polynomial[k]={from[k],0,0,10*d,-15*d,6*d};
             }
-            bool valid=true; auto last=from; std::array<double,6> lastVelocity{};
-            for (unsigned t=1;t<=ticks+2 && valid;++t) for (std::size_t k=0;k<6;++k) {
+            bool valid=true; auto last=from; ArmPose lastVelocity{};
+            for (unsigned t=1;t<=ticks+2 && valid;++t) for (std::size_t k=0;k<reference.arm.count;++k) {
                 const double q=static_cast<float>(t>=ticks ? to[k]:polynomial(m.polynomial[k],static_cast<double>(t)/ticks));
                 const double v=(q-last[k])/dt, a=(v-lastVelocity[k])/dt;
-                const auto& limit=control_.binding().profile().joints[control_.binding().jointIndex(ids[static_cast<std::size_t>(jointSlot[k])])].coordinates[static_cast<std::size_t>(coordinateSlot[k])];
+                const auto& limit=reference.arm.limit(k);
                 if (q<limit.lower || q>limit.upper || std::abs(v)>proposal.target.maxSpeed || std::abs(a)>proposal.target.maxAcceleration) { valid=false; break; }
                 last[k]=q; lastVelocity[k]=v;
             }
@@ -759,6 +786,7 @@ namespace julia::embodiment
         }
         o.state=ReachState::Moving; o.reason=ReachReason::None; o.collisionChecked=true;
         o.collisionSceneVersion=validationSceneVersion_; o.route=diagnostic; motion_[s]=p.best->first;
+        o.referenceBody=glm::vec3{armFrame(ArmLayout(control_.binding(),s),motion_[s].frames,motion_[s].q)[3]};
         nextSegments_[s]=p.best->second;
         planners_[s].reset();
     }
@@ -781,8 +809,7 @@ namespace julia::embodiment
             diagnostic.stage=PlanningState::GeneratingIK;
             const auto begin=std::chrono::steady_clock::now();
             if (!p.ik) {
-                const auto ids=joints(s);
-                for (std::size_t k=0;k<6;++k) p.initial[k]=control_.coordinate(ids[static_cast<std::size_t>(jointSlot[k])],static_cast<std::size_t>(coordinateSlot[k]));
+                p.initial=ArmLayout(control_.binding(),s).read<double>(control_);
                 p.ik=std::make_unique<ArmPositionSearchJob>(control_,p.proposal.target,p.proposal.goalBody,p.proposal.goalOrientationBody);
             }
             const bool done=p.ik->advance(limits.iterationsPerTick,limits.seedsPerTick);
@@ -848,17 +875,17 @@ namespace julia::embodiment
             const auto begin=std::chrono::steady_clock::now();
             try {
             if (p.phase==0) {
-                p.first=restSegment(s,p.initial,p.final.coordinates,p.proposal);
+                p.first=restSegment(p.initial,p.final.coordinates,p.proposal);
                 diagnostic.state=diagnostic.stage=PlanningState::CheckingDirect;
             } else {
                 const auto candidate=p.candidates[p.configuration]++;
                 ++diagnostic.candidates; ++diagnostic.tickCandidates; ++entry.candidates;
                 diagnostic.budgetCandidates=diagnostic.candidates;
                 auto waypoint=p.initial;
-                for (std::size_t k=0;k<6;++k) waypoint[k]=static_cast<float>((p.initial[k]+p.final.coordinates[k])*.5);
-                const auto ids=joints(s);
+                const ArmLayout arm(control_.binding(),s);
+                for (std::size_t k=0;k<arm.count;++k) waypoint[k]=static_cast<float>((p.initial[k]+p.final.coordinates[k])*.5);
                 const auto offset=[&](std::size_t k,double fraction) {
-                    const auto& coordinate=control_.binding().profile().joints[control_.binding().jointIndex(ids[static_cast<std::size_t>(jointSlot[k])])].coordinates[static_cast<std::size_t>(coordinateSlot[k])];
+                    const auto& coordinate=arm.limit(k);
                     waypoint[k]=static_cast<float>(std::clamp(waypoint[k]+fraction*(coordinate.upper-coordinate.lower),
                         static_cast<double>(coordinate.lower),static_cast<double>(coordinate.upper)));
                 };
@@ -871,9 +898,9 @@ namespace julia::embodiment
                     offset(pairs[pair][0],(signs&1 ? -1:1)*.25);
                     offset(pairs[pair][1],(signs&2 ? -1:1)*.25);
                 }
-                for (std::size_t k=0;k<6;++k) diagnostic.waypoint[k]=static_cast<float>(waypoint[k]);
-                p.first=restSegment(s,p.initial,waypoint,p.proposal);
-                p.second=restSegment(s,waypoint,p.final.coordinates,p.proposal);
+                for (std::size_t k=0;k<arm.count;++k) diagnostic.waypoint[k]=static_cast<float>(waypoint[k]);
+                p.first=restSegment(p.initial,waypoint,p.proposal);
+                p.second=restSegment(waypoint,p.final.coordinates,p.proposal);
                 diagnostic.segmentChecks={}; diagnostic.state=PlanningState::CheckingFirst;
 
                 diagnostic.stage=PlanningState::CheckingFirst;
@@ -936,20 +963,20 @@ namespace julia::embodiment
             if (p.proposal.target.selection==RouteSelection::Ranked) {
                 const auto begin=std::chrono::steady_clock::now();
                 route.score={};
-                DirectBodyControl trial(control_); const auto ids=joints(s);
-                for (std::size_t k=0;k<6;++k)
-                    trial.setCoordinate(ids[static_cast<std::size_t>(jointSlot[k])],static_cast<std::size_t>(coordinateSlot[k]),entry.coordinates[k]);
+                DirectBodyControl trial(control_); const auto ids=armJoints(s);
+                const ArmLayout arm(control_.binding(),s);
+                arm.apply(trial,entry.coordinates);
                 const auto& binding=control_.binding(); animation::Pose actual(binding.asset().skeleton());
                 trial.apply(actual.locals); animation::computeGlobalTransforms(binding.asset().skeleton(),actual.locals,actual.globals);
                 auto& score=route.score;
                 score.elbow=evaluateElbowPreference(glm::vec3{binding.jointFrame(ids[0],actual.globals)[3]},
                     glm::vec3{binding.jointFrame(ids[1],actual.globals)[3]},glm::vec3{binding.jointFrame(ids[2],actual.globals)[3]},diagnostic.elbowDirectionBody);
-                for (std::size_t k=0;k<6;++k) {
-                    const auto& coordinate=binding.profile().joints[binding.jointIndex(ids[static_cast<std::size_t>(jointSlot[k])])].coordinates[static_cast<std::size_t>(coordinateSlot[k])];
+                for (std::size_t k=0;k<arm.count;++k) {
+                    const auto& coordinate=arm.limit(k);
                     const double range=static_cast<double>(coordinate.upper)-coordinate.lower;
                     const double travel=p.phase==0 ? std::abs(p.final.coordinates[k]-p.initial[k]):
                         std::abs(p.first.certifiedEndpoint[k]-p.initial[k])+std::abs(p.final.coordinates[k]-p.first.certifiedEndpoint[k]);
-                    if (range>0) score.travel+=travel/range/6;
+                    if (range>0) score.travel+=travel/range/static_cast<double>(arm.count);
                 }
                 score.duration=(p.first.duration+(p.phase==0 ? 0:p.second.duration+1))*dt;
                 const auto& weights=p.proposal.target.ranking;
@@ -984,20 +1011,16 @@ namespace julia::embodiment
     PathStatus ArmReach::verify(std::size_t s,unsigned delayTicks)
     {
         if (!validator_) return PathStatus::Disabled;
-        const auto& m=motion_[s];
-        std::vector<ArmCoordinates> path(m.duration+1);
-        for (unsigned t=0;t<=m.duration;++t) for (std::size_t k=0;k<6;++k)
-            path[t][k]=static_cast<float>(polynomial(m.polynomial[k],static_cast<double>(t)/m.duration));
-        return validator_(s,path,delayTicks);
+        return validator_(s,samples(motion_[s]),delayTicks);
     }
     bool ArmReach::plan(std::size_t s)
     {
-        auto& m=motion_[s]; const auto& o=observations_[s]; const auto ids=joints(s);
+        auto& m=motion_[s]; const auto& o=observations_[s]; const ArmLayout arm(control_.binding(),s);
         for (unsigned ticks=30;ticks<=6000;ticks+=12)
         {
             const double seconds=ticks*dt;
             decltype(m.polynomial) candidate{};
-            for (std::size_t k=0;k<6;++k)
+            for (std::size_t k=0;k<arm.count;++k)
             {
                 const double p=m.q[k], v=m.velocity[k]*seconds, a=m.acceleration[k]*seconds*seconds;
                 const double d=m.solution.coordinates[k]-p;
@@ -1006,11 +1029,11 @@ namespace julia::embodiment
             bool valid=true;
             auto last=m.q, previousVelocity=m.lastStepVelocity;
             for (unsigned t=1;t<=ticks+2 && valid;++t)
-                for (std::size_t k=0;k<6;++k)
+                for (std::size_t k=0;k<arm.count;++k)
                 {
                     const double q=polynomial(candidate[k],std::min(1.0,static_cast<double>(t)/ticks));
                     const double v=(q-last[k])/dt, a=(v-previousVelocity[k])/dt;
-                    const auto& limit=control_.binding().profile().joints[control_.binding().jointIndex(ids[static_cast<std::size_t>(jointSlot[k])])].coordinates[static_cast<std::size_t>(coordinateSlot[k])];
+                    const auto& limit=arm.limit(k);
                     if (q<limit.lower-1e-9 || q>limit.upper+1e-9 || std::abs(v)>o.target.maxSpeed*.995 || std::abs(a)>o.target.maxAcceleration*.99) { valid=false; break; }
                     last[k]=q; previousVelocity[k]=v;
                 }
@@ -1084,8 +1107,8 @@ namespace julia::embodiment
             }
             ++m.tick;
             const double u=static_cast<double>(m.tick)/m.duration, seconds=m.duration*dt;
-            const auto ids=joints(s);
-            for (std::size_t k=0;k<6;++k)
+            const ArmLayout arm(control_.binding(),s);
+            for (std::size_t k=0;k<arm.count;++k)
             {
                 const auto& c=m.polynomial[k];
                 const double q=m.certifiedRoute ? static_cast<float>(m.tick==m.duration ? m.certifiedEndpoint[k]:polynomial(c,u)):polynomial(c,u);
@@ -1095,18 +1118,10 @@ namespace julia::embodiment
                 m.q[k]=q; m.lastStepVelocity[k]=v;
                 m.velocity[k]=(c[1]+u*(2*c[2]+u*(3*c[3]+u*(4*c[4]+u*5*c[5]))))/seconds;
                 m.acceleration[k]=(2*c[2]+u*(6*c[3]+u*(12*c[4]+u*20*c[5])))/(seconds*seconds);
-                control_.setCoordinate(ids[static_cast<std::size_t>(jointSlot[k])],static_cast<std::size_t>(coordinateSlot[k]),static_cast<float>(q),LimitPolicy::Clamp);
+                control_.setCoordinate(arm.id(k),arm.axis[k],static_cast<float>(q),LimitPolicy::Clamp);
             }
             if (m.tick==m.duration) { m.velocity={}; m.acceleration={}; }
-            glm::mat4 reference=m.frames[0];
-            for (std::size_t j=0;j<3;++j)
-            {
-                const auto& definition=control_.binding().profile().joints[control_.binding().jointIndex(ids[j])];
-                for (std::size_t k=0;k<6;++k) if (jointSlot[k]==static_cast<int>(j))
-                    reference=glm::rotate(reference,static_cast<float>(m.q[k]),definition.coordinates[static_cast<std::size_t>(coordinateSlot[k])].axis);
-                reference*=m.frames[j+1];
-            }
-            o.referenceBody=glm::vec3{reference[3]};
+            o.referenceBody=glm::vec3{armFrame(arm,m.frames,m.q)[3]};
         }
     }
     void ArmReach::measure(std::span<const glm::mat4> globals, const glm::mat4& world)
@@ -1119,7 +1134,7 @@ namespace julia::embodiment
                 o.goalBody=glm::vec3{glm::inverse(world)*glm::vec4{o.target.position,1}};
                 o.goalOrientationBody=normalizedReachOrientation(glm::conjugate(glm::quat_cast(glm::mat3{world}))*o.target.orientation);
             }
-            const auto ids=joints(s);
+            const auto ids=armJoints(s);
             const auto actualFrame=b.effectorFrame(o.target.effector,globals);
             o.actualBody=glm::vec3{actualFrame[3]};
             o.actualOrientationBody=normalizedReachOrientation(glm::quat_cast(glm::mat3{actualFrame}));

@@ -1,4 +1,5 @@
 #include "julia/embodiment/BodyInstance.hpp"
+#include "ArmLayout.hpp"
 #include "BodyIdle.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -268,10 +269,7 @@ namespace julia::embodiment
             check.dependencies=geometryDependencies(side,&collision); check.detail="phase query budget exhausted"; return check;
         }
         const auto c=makeValidationContext(side,std::move(collision));
-        const auto ids=arm==ArmSide::Left ? std::array{JointId::LeftShoulder,JointId::LeftElbow,JointId::LeftWrist}:
-            std::array{JointId::RightShoulder,JointId::RightElbow,JointId::RightWrist};
-        ArmCoordinates q{};
-        for (std::size_t k=0;k<6;++k) q[k]=control_->coordinate(ids[k<3 ? 0:k==3 ? 1:2],k<3 ? k:k==3 ? 0:k-4);
+        const auto q=ArmLayout(*binding_,side).read<float>(*control_);
         // Prospective payload replaces only its free collider. Floor/lower forms survive.
         std::vector<world::SceneObject> objects;
         if (c->scene) for (const auto& o:c->scene->objects()) if (!c->collision.carried || o.id!=c->collision.carried->object) objects.push_back(o);

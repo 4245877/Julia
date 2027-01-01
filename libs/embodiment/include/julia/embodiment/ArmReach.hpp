@@ -175,7 +175,7 @@ namespace julia::embodiment
     };
     struct ArmSolution
     {
-        std::array<double,6> coordinates{}; // Shoulder[0..2], elbow[0], wrist[0..1], profile order.
+        ArmValues<double> coordinates{}; // Same order as ArmCoordinates.
         float error = 0;
         float angularError = 0;
         ReachReason reason = ReachReason::LocalNoConvergence;
@@ -234,9 +234,9 @@ namespace julia::embodiment
     private:
         struct Motion
         {
-            std::array<std::array<double,6>,6> polynomial{};
-            std::array<double,6> q{}, velocity{}, acceleration{}, lastStepVelocity{};
-            std::array<double,6> certifiedEndpoint{}; // Immutable while an old segment finishes a replacement.
+            ArmValues<std::array<double,6>> polynomial{}; // One quintic per coordinate.
+            ArmValues<double> q{}, velocity{}, acceleration{}, lastStepVelocity{};
+            ArmValues<double> certifiedEndpoint{}; // Immutable while an old segment finishes a replacement.
             ArmSolution solution;
             std::array<glm::mat4,4> frames;
             unsigned tick = 0, duration = 0, settled = 0;
@@ -258,8 +258,8 @@ namespace julia::embodiment
         void advancePlanning(std::size_t side);
         void endPlanning(std::size_t side, PlanningState state, ReachReason reason);
         void admitBest(std::size_t side, SelectionCompletion completion);
-        Motion restSegment(std::size_t side, const std::array<double,6>& from,
-            const std::array<double,6>& to, const ReachObservation& proposal) const;
+        Motion restSegment(const ArmValues<double>& from, const ArmValues<double>& to,
+            const ReachObservation& proposal) const;
         static std::vector<ArmCoordinates> samples(const Motion& motion);
         bool plan(std::size_t side);
         PathStatus verify(std::size_t side,unsigned delayTicks=0);

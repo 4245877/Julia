@@ -65,6 +65,112 @@ $blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
 хотя отпечаток совпадает. V9 экспортируется штатным оператором Blender
 (-Z вперёд, Y вверх, без анимации, текстуры встроены) без отличий в данных.
 
+## Detailed 2А
+
+[Методика, ограничения и результаты](../../docs/detailed_2a.md). Для продолжения
+ручной работы откройте `deliverables/Detailed-2A/Detailed_2A.blend`.
+Команды ниже воспроизводят исходный вариант 2А в новом каталоге. Используйте
+Developer PowerShell x64 в корне проекта с настроенным пресетом Release.
+Проверено с Blender 5.3.1, Python 3.11 x64, NumPy 2.4.6, SciPy 1.17.1 и Pillow 12.3.
+Сценарий подготовки вызывает внешний Python для разреженного решателя.
+Для иллюстраций используются системные шрифты Segoe UI и Segoe UI Bold.
+
+```powershell
+$src = 'F:\Work\Raphtalia Model\Raphtalia_v9.blend'
+$blender = 'C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe'
+$py = (Get-Command python).Source
+$dir = 'tools/raphtalia/detailed_2a'
+$out = 'build/2a-' + (Get-Date -Format yyyyMMdd-HHmmss)
+$flags = @('-b','--factory-startup','-noaudio','--disable-autoexec','--python-exit-code','1')
+& $blender @flags -P "$dir/scene.py" -- build $src $out $py
+if ($LASTEXITCODE) { throw 'Blender' }
+$blend = "$out/Detailed_2A.blend"
+$fbx = "$out/Detailed_2A.fbx"
+cmake --build --preset build-release --target julia_detailed_2a julia_assimp_audit julia_assimp_morph_audit
+if ($LASTEXITCODE) { throw 'Build' }
+$tools = 'build/vs-release/tools'
+& "$tools/julia_assimp_audit.exe" $fbx "$out/assimp.json"
+& "$tools/julia_assimp_morph_audit.exe" $fbx "$out/morph.json"
+& "$tools/julia_detailed_2a.exe" $fbx "$out/julia"
+if ($LASTEXITCODE) { throw '2A' }
+```
+
+Для проверки уже готового файла достаточно собрать цель и вызвать её с путём к FBX.
+
+```powershell
+cmake --build --preset build-release --target julia_detailed_2a
+.\build\vs-release\tools\julia_detailed_2a.exe deliverables/Detailed-2A/Detailed_2A.fbx build/verify-2a/julia
+```
+
+Для [проверки рук 2В](../../docs/detailed_2v.md) тот же стенд принимает
+`--reach`. В новом каталоге он сохраняет `reach.csv` с результатами по
+фактической FK и `motion.csv` с углами на каждом такте. Отдельный запуск
+с `--samples` воспроизводит 75 контрольных состояний 2Б.
+
+```powershell
+$out = Join-Path $env:TEMP ("Julia-2V-" + [guid]::NewGuid().ToString("N"))
+$exe = ".\build\vs-release\tools\julia_detailed_2a.exe"
+foreach ($id in 'B','A') {
+    $fbx = "deliverables/Detailed-2$id/Detailed_2$id.fbx"
+    & $exe $fbx "$out/$id/reach" --reach
+    if ($LASTEXITCODE) { throw "Reach 2$id" }
+    & $exe $fbx "$out/$id/julia" --samples
+    if ($LASTEXITCODE) { throw "Samples 2$id" }
+}
+```
+
+Сценарий `build` сверяет SHA-256 v9, сохраняет копию, повторно читает её и
+экспортирует только арматуру и десять мешей. Для экспорта отредактированной
+копии укажите её в `$blend`. Режим `export` читает рабочий файл и не сохраняет
+изменений в сцене. Оба режима отклоняют перезапись FBX. Команда повторного экспорта
+для проверки воспроизводимости использует переменные из первого блока.
+
+```powershell
+& $blender @flags -P "$dir/scene.py" -- export $blend "$out/repeat"
+& "$tools/julia_detailed_2a.exe" "$out/repeat/Detailed_2A.fbx" "$out/repeat/julia"
+```
+
+Отпечаток проверяется в `BodyRigBinding`. При несовпадении проверьте различия
+в выводе Assimp по индексам, родителям, матрицам, привязкам и единицам.
+Сверьте центры с измерениями сцены и повторите экспорт. Хеш файла FBX
+может меняться из-за метаданных. Изменение одних весов тоже требует повторить
+испытания, даже при совпадающем отпечатке.
+
+### Сравнительные виды
+
+Сначала выполните первый блок. Исходник, кадры Blender и матрицы Julia
+отрисовываются отдельными запусками. В режиме `fk` сценарий отключает
+анимацию и локальные ограничения, применяет дельты из соседнего каталога
+`julia` и сверяет полученные матрицы. Аргумент вида задаёт имя, кадр, азимут
+и при необходимости центр и высоту области в метрах. Cycles использует
+OptiX при наличии, иначе CPU.
+
+```powershell
+$env:OPTIX_CACHE_PATH = (Resolve-Path $out).Path
+$base = @(
+    'bind,1,0','front,2,0','side,2,90'
+    'back,2,180','quarter,2,-37','author,3,70'
+    'fingers,4,0,0,0,.91,1.05','heel,5,90,0,-.05,.15,.52','fingerBase,2,0,0,0,.91,1.05'
+    'authorFront,3,0'
+)
+$fk = @(
+    'look,fk,0,0,0,1.364,.74','torso,fk,0','forward,fk,62,0,0,.9,1.97'
+    'lateral,fk,0,0,0,.82,2.12','elbows,fk,-52','extend,fk,-30'
+    'roll,fk,0,0,0,.93,1.12','reverse,fk,0,0,0,.93,1.12','wrist,fk,0,0,0,.93,1.12'
+    'legL,fk,47','legR,fk,-47','step,fk,88'
+    'shiftL,fk,0','shiftR,fk,0','idle,fk,0'
+    'ready,fk,0','reach,fk,30','upper,fk,0'
+    'relaxed,fk,0','resumed,fk,0'
+)
+& $blender @flags $src -P "$dir/views.py" -- "$out/views" 1350 'source,1,70'
+& $blender @flags $blend -P "$dir/views.py" -- "$out/views" 1350 @base
+& $blender @flags $blend -P "$dir/views.py" -- "$out/views" 990 @fk
+& $py -B "$dir/report.py" "$out/views" $out
+```
+
+В `$out` остаются сцена, FBX, таблица, два листа и автономная галерея.
+Подкаталоги с матрицами и отдельными видами нужны только для сборки галереи.
+
 ## Упаковка и восстановление текстур
 
 ```powershell

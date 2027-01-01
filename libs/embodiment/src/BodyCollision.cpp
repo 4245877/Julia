@@ -1,4 +1,5 @@
 #include "julia/embodiment/BodyCollision.hpp"
+#include "ArmLayout.hpp"
 #include "HandSphereContact.hpp"
 #include "julia/animation/Pose.hpp"
 #include <algorithm>
@@ -79,7 +80,7 @@ namespace julia::embodiment
         CollisionContext context;
         glm::mat4 world;
         std::vector<ArmCoordinates> path;
-        std::array<JointId,3> ids;
+        ArmLayout arm;
         std::vector<Pair> pairs;
         std::vector<BodyCollider> forms;
         world::SceneObject payload;
@@ -97,8 +98,7 @@ namespace julia::embodiment
             :binding(control.binding()),scratch(binding),pose(binding.asset().skeleton()),
              scene(collisionScene.version(),std::vector<world::SceneObject>(collisionScene.objects().begin(),collisionScene.objects().end())),
              settings(collisionSettings),context(std::move(collisionContext)),world(root),path(coordinates.begin(),coordinates.end()),
-             ids(sideIndex==0 ? std::array{JointId::LeftShoulder,JointId::LeftElbow,JointId::LeftWrist}:
-                std::array{JointId::RightShoulder,JointId::RightElbow,JointId::RightWrist}),side(sideIndex)
+             arm(binding,sideIndex),side(sideIndex)
         {
             validateCollisionSettings(settings);
             if (side>1 || path.empty() || !control.enabled()) throw std::invalid_argument("Invalid direct arm path");
@@ -119,6 +119,7 @@ namespace julia::embodiment
                 scratch.setCoordinate(j.id,k,control.coordinate(j.id,k));
             const auto frame=[&](JointId id) { return profile.joints[binding.jointIndex(id)].frameInBodyBind; };
             const auto& handCalibration=calibration[side*3+2];
+            const auto ids=armJoints(side);
             const double armLength=glm::length(glm::vec3{frame(ids[1])[3]-frame(ids[0])[3]})+
                 glm::length(glm::vec3{frame(ids[2])[3]-frame(ids[1])[3]});
             radius=armLength+std::max(glm::length(handCalibration.localA),glm::length(handCalibration.localB))+.000001;
@@ -237,9 +238,7 @@ namespace julia::embodiment
             out.fromTick=lo; out.toTick=hi;
             if (out.poses>=settings.maxPoses) { finish(PathStatus::Incomplete,"pose budget exhausted"); return false; }
             ++out.poses;
-            for (std::size_t k=0;k<6;++k)
-                if (scratch.setCoordinate(ids[k<3 ? 0:k==3 ? 1:2],k<3 ? k:k==3 ? 0:k-4,q[k]).status!=CommandStatus::Applied)
-                    throw std::invalid_argument("Collision path coordinates outside profile limits");
+            arm.apply(scratch,q);
             scratch.apply(pose.locals); animation::computeGlobalTransforms(binding.asset().skeleton(),pose.locals,pose.globals);
             forms=bodyColliders(binding,pose.globals,world);
             forms.insert(forms.end(),context.fixedLowerForms.begin(),context.fixedLowerForms.end());
@@ -338,7 +337,7 @@ namespace julia::embodiment
                             if (phase==Phase::Intervals)
                             {
                                 current=stack.back(); stack.pop_back(); displacement=0;
-                                for (std::size_t k=0;k<6;++k)
+                                for (std::size_t k=0;k<arm.count;++k)
                                 {
                                     midpoint[k]=(current.a[k]+current.b[k])*.5f;
                                     displacement+=std::abs(static_cast<double>(current.a[k])-current.b[k])*.5;

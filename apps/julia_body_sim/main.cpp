@@ -405,7 +405,8 @@ int main(int argc,char** argv)
                     << r.planning.queries << ',' << r.planning.poses << ',' << r.planning.ticks << ',' << r.planning.selectedCandidate << ','
                     << r.planning.segmentCount << ',' << r.planning.currentSegment << ',' << pathStatusName(r.planning.segmentChecks[0].status) << ','
                     << pathStatusName(r.planning.segmentChecks[1].status) << ',' << r.planning.segmentDurations[0] << ',' << r.planning.segmentDurations[1];
-                for (const auto q:r.planning.waypoint) csv << ',' << q;
+                // The stock profiles and this CSV schema have six arm coordinates.
+                for (float q:std::span{r.planning.waypoint}.first<6>()) csv << ',' << q;
                 csv << ',' << r.planning.scratchBytes << ',' << r.route.segmentCount << ',' << r.route.currentSegment << ',' << r.route.selectedCandidate << ','
                     << pathStatusName(r.route.segmentChecks[0].status) << ',' << pathStatusName(r.route.segmentChecks[1].status) << ','
                     << r.route.segmentChecks[0].sceneVersion << ',' << r.route.segmentChecks[1].sceneVersion << ','
@@ -414,7 +415,7 @@ int main(int argc,char** argv)
                     << r.planning.configurations << ',' << r.planning.duplicates << ',' << r.planning.failedSeeds << ',' << r.planning.ikIterations << ',' << r.planning.fkChecks << ','
                     << r.planning.currentConfiguration << ',' << r.route.selectedConfiguration << ',' << r.planning.tickIterations << ',' << r.planning.tickSeeds << ','
                     << r.planning.tickPoses << ',' << r.planning.tickQueries << ',' << r.planning.tickCandidates << ',' << r.planning.budgetReason;
-                for (const auto q:r.route.finalCoordinates) csv << ',' << q;
+                for (float q:std::span{r.route.finalCoordinates}.first<6>()) csv << ',' << q;
                 csv << ',' << static_cast<int>(r.target.selection) << ',' << selectionCompletionName(r.planning.completion)
                     << ',' << r.planning.scoreEvaluations << ',' << r.planning.tickScoreEvaluations << ',' << r.planning.firstClearTick
                     << ',' << r.planning.score.elbow.penalty << ',' << r.planning.score.travel << ',' << r.planning.score.duration << ',' << r.planning.score.total << ',' << r.planning.score.key
@@ -466,7 +467,7 @@ int main(int argc,char** argv)
             const auto& c=body.snapshot().reaches[reachTarget.arm==ArmSide::Left ? 0:1].planning.solutions[i];
             std::cout << "configuration=" << i+1 << " error=" << c.error << " direct=" << pathStatusName(c.directStatus) << " outcome=" << configurationOutcomeName(c.outcome)
                 << " forms=" << c.bodyForm << ',' << c.otherBodyForm << " object=" << c.object << " gap=" << c.gap << " detail=" << c.detail << " q=";
-            for (float q:c.coordinates) std::cout << q << ',';
+            for (float q:std::span{c.coordinates}.first<6>()) std::cout << q << ',';
             std::cout << '\n';
         }
         if (collisionDemo) { const auto& p=body.snapshot().pathCheck;

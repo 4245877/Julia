@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Julia · Detailed 3А и 3Б · Хакама в движении</title>
+<style>
+*{box-sizing:border-box}
+:root{--a:#a44127;--b:#00675e;--ink:#192f35;--muted:#506369;--edge:#ccd4cf;--paper:#f9f8f4;--mat:#e5eae8}
+body{margin:0 auto;padding:22px 2.8vw;max-width:1700px;background:var(--paper);color:var(--ink);font:15px/1.4 'Segoe UI',sans-serif}
+button,input{font:inherit;cursor:pointer;accent-color:var(--b)}
+button{background:none;color:var(--ink);border:0;padding:7px 11px;border-radius:6px;font-weight:550;white-space:nowrap}
+button:hover{background:var(--mat)}
+button[aria-pressed=true]{color:white;background:var(--b)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:1px}
+header,nav,#controls,#navigation,#mode,#frames{display:flex;align-items:center;gap:5px}
+header,#controls{justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid var(--edge);padding-bottom:14px;margin-bottom:10px}
+header small{letter-spacing:.16em;font-weight:700;color:var(--b)}
+h1,h2{margin:0;line-height:1.22;letter-spacing:-.035em}
+h1{font-size:clamp(24px,2.1vw,34px)}
+h2{font-size:22px;margin-bottom:8px}
+#mode button,#navigation button,#frames button{border:1px solid var(--edge);font-size:14px;padding:5px 9px}
+#navigation{font-size:14px;font-variant-numeric:tabular-nums}
+#navigation button{font-size:18px;padding:1px 9px}
+#count{min-width:56px;text-align:center}
+nav,#frames{overflow:auto;padding:3px 0}
+#controls{margin-bottom:10px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(274px,21%);gap:22px;align-items:start}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 auto;width:100%;max-width:calc(144vh + 10px)}
+figure{margin:0;position:relative;overflow:hidden;border-radius:10px;background:var(--mat)}
+img{width:100%;aspect-ratio:1;display:block;object-fit:contain}
+figcaption{position:absolute;left:12px;top:12px;color:white;background:var(--a);border-radius:5px;font-size:16px;padding:3px 10px;font-weight:700;pointer-events:none}
+figure+figure figcaption{right:12px;left:auto;background:var(--b)}
+#stage.wipe{display:block;position:relative;max-width:72vh}
+.wipe figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+.wipe:after{content:"";pointer-events:none;position:absolute;inset:0 auto 0 var(--split);border-left:2px solid white;box-shadow:-1px 0 2px #16343177}
+#split{width:clamp(105px,15vw,230px)}
+aside{font-size:14px}
+#note{color:var(--muted);min-height:3em}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 0;border-bottom:1px solid var(--edge);text-align:right}
+th:first-child,td:first-child{text-align:left}
+td:nth-child(2),th:nth-child(2){color:var(--a);width:22%}
+td:nth-child(3),th:nth-child(3){color:var(--b);font-weight:650;width:22%}
+select{font:inherit;font-weight:600;background:none;color:var(--ink);border:0;cursor:pointer}
+#chart{display:block;width:100%;height:82px;overflow:visible}
+#camera,footer,#axis{font-size:13px;color:var(--muted)}
+#axis{display:flex;justify-content:space-between}
+#camera{margin-top:12px}
+footer{border-top:1px solid var(--edge);padding:12px 0 0;margin-top:18px}
+summary{font-weight:600;color:var(--b);cursor:pointer}
+details{margin-top:6px;max-width:1050px}
+details p{margin:5px 0}
+@media(max-width:1050px){main{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px}table{grid-row:1/4;grid-column:2;margin:0}}
+@media(max-width:670px){body{padding:12px}header{gap:10px}aside{display:block}table{margin:10px 0}#stage{grid-template-columns:1fr}figcaption{font-size:14px}#frames,nav{max-width:100%}}
+</style>
+<header>
+ <div><small>JULIA　/　DETAILED　/　3А → 3Б</small><h1>Хакама в движении</h1></div>
+ <div id="mode"><button id="pair">Рядом</button><button id="wipe">Наложение</button>
+ <input id="split" type="range" min="0" max="100" value="50" aria-label="Граница между 3А и 3Б"></div>
+</header>
+<nav id="groups" aria-label="Движения"></nav>
+<div id="controls"><div id="frames" aria-label="Ракурсы и фазы"></div>
+ <div id="navigation"><button id="prev" aria-label="Предыдущий вид">←</button><span id="count"></span><button id="next" aria-label="Следующий вид">→</button></div>
+</div>
+<main>
+ <div id="stage">
+  <figure><a target="_blank" rel="noopener"><img alt="3А"></a><figcaption>3А</figcaption></figure>
+  <figure><a target="_blank" rel="noopener"><img alt="3Б"></a><figcaption>3Б</figcaption></figure>
+ </div>
+ <aside>
+  <section aria-live="polite"><h2 id="title"></h2><div id="note"></div></section>
+  <table><thead><tr><th>Blender</th><th>3А</th><th>3Б</th></tr></thead><tbody id="values"></tbody></table>
+  <section id="track">
+   <select id="measure" aria-label="Показатель на графике">
+    <option value="expand">Растяжение · треугольники</option><option value="shrink">Сжатие · треугольники</option>
+    <option value="rear_mm">Подол сзади · мм</option><option value="p33">Самопересечения · пары</option>
+   </select>
+   <svg id="chart" viewBox="0 0 300 82" preserveAspectRatio="none" role="img" aria-label="Изменение по мере сгиба и возврата"></svg>
+   <div id="axis"><span>00 · старт</span><span>10 · пик</span><span>20 · возврат</span></div>
+  </section>
+  <div id="camera"></div>
+ </aside>
+</main>
+<footer>
+ Стрелки ← → переключают виды. Нажатие на изображение открывает его в полном размере. Для просмотра без сети оставьте папку Views рядом с этой страницей.
+ <details><summary>Как читать сравнение</summary>
+  <p>Обе версии сняты в Blender Cycles по матрицам Julia BodyInstance, с одинаковой камерой и светом. Измерения относятся ко всей указанной зоне, включая скрытые поверхности. В таблице слева 3А, справа 3Б. Те же цвета на графике показывают 21 состояние. Вертикальная линия отмечает выбранную фазу.</p>
+  <p>Растяжение и сжатие показывают число треугольников хакама с площадью выше 150% и ниже 50% от общей сохранённой сетки привязки 3А. Подол сзади показывает наибольшее изменение высоты у 60 точек задней кромки относительно стойки. Отрицательное значение означает, что все 60 точек опустились. Ширина измерена по оси X.</p>
+  <p>Пересечения считаются в парах треугольников без общих вершин. Для хакама указаны контакты с кожей, кимоно и обувью, включая таби. Нулевой счётчик по обуви ничего не говорит о всей ноге. Глубина оценена по ближайшей поверхности на открытой оболочке. Зазор по вершинам рукава может быть больше зазора между рёбрами.</p>
+  <p>Кадры 09, 10, 11 и 15 соответствуют 90%, 100%, 94,7% и 52,6% команды. Шаги и сочетания с руками служат пробами кинематики. Ходьба, равновесие и удержание цели при переносе таза ими не проверяются.</p>
+ </details>
+</footer>
+<script>
+const groups=__GROUPS__, views=__VIEWS__, data=__DATA__;
+const $=id=>document.getElementById(id), keys=Object.values(groups).flat();
+const names={expand:'Растяжение',shrink:'Сжатие',rear_mm:'Подол сзади, мм',width_mm:'Ширина, мм',p33:'Складки между собой',p23:'С кимоно',p03:'С кожей',p43:'С обувью',
+ p03R:'С кожей справа',p03R_mm:'Глубина справа, мм',p23L_mm:'Рукав слева, мм',p22:'Внутри кимоно',armholeSelfR:'Правая пройма',armholeSelfL:'Левая пройма',
+ hair:'Кимоно и волосы',ribbonHeightR:'Лента от кисти, мм',vertex_gap_mm:'По вершинам, мм',gap_mm:'Зазор, мм'};
+const notes={
+ shiftRear:'В правой задней складке при переносе таза влево число пересечений немного выросло. Посмотрите на участок под хвостом.',
+ returnL:'В серии Relaxed с правым сгибом на возврате 12 больше всего пересечений кимоно с хакама. Они были и в 3А.',
+ returnR:'На возврате из левого сгиба с поворотом кистей больше всего пар с правыми пальцами.',
+ both:'Поза рук из такта 95 сценария 29 совмещена с выносом левой стопы на 100 мм.',
+ legRSide:'Задний край поднимается меньше, боковая складка проходит плавнее. Под правой кистью поперечный залом остаётся.',
+ legLBack:'Задний край со стороны согнутого колена опускается. Сравните его с неподвижной стопой.',
+ stepRBack15:'На возврате разница в высоте задней кромки уменьшается. Сравните с пиком на кадре 10.',
+ relaxed:'Статическая поза Relaxed. Правая кисть уже касается складки при неподвижных ногах.',
+ fingers:'Тот же ракурс и положение рук, правое колено согнуто на 55°. Смотрите на складку под пальцами.',
+ contactL:'Левая кисть и внутренний край рукава в статической позе Relaxed.',
+ wrist:'При повороте запястья пальцы правой руки входят в ткань.',
+ ranked:'Малый зазор между правым рукавом и хакама. Ноги в исходной стойке.',
+ gap:'Центр кадра лежит между ближайшими точками рукава и хакама. По рёбрам зазор меньше, чем по вершинам рукава.',
+ armstep:'Проба правого шага с положением рук из 66/164. Сравните линию канта и подола.',
+ hair:'Кончики прядей проходят сквозь правый рукав. Рядом с ними виден красный бант.',
+ holeR:'Контроль складок в правой пройме при подъёме обеих рук вперёд.',
+ holeL:'Тёмный залом под левой рукой при отведении. Сравните внутренний край проймы.',
+ shiftL:'Перенос таза на 12 мм влево. Обе стопы опорные.',
+ shiftR:'Перенос таза на 12 мм вправо. Обе стопы опорные.'};
+const phases={Side9:'Профиль · 09',Side:'Профиль · 10',Side11:'Профиль · 11',Front:'Спереди · 10',Back:'Сзади · 10',Back11:'Сзади · 11',Back15:'Сзади · 15'};
+const num=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+let current=0;
+function button(id,text,active,click){
+ const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',active);b.onclick=click;$(id).append(b);
+ if(active)$(id).scrollLeft=b.offsetLeft-$(id).offsetLeft-($(id).clientWidth-b.offsetWidth)/2;
+}
+function plot(group,frame){
+ const m=$('measure').value, seq=data.map(v=>v.tracks[group][m]);
+ const min=Math.min(0,...seq.flat()), max=Math.max(1,...seq.flat()), x=i=>5+14.5*i, y=n=>75-67*(n-min)/(max-min);
+ const line=(t,k)=>'<polyline fill="none" stroke="var(--'+(k?'b':'a')+')" stroke-width="2.5" points="'+t.map((n,i)=>x(i)+','+y(n)).join(' ')+'"/>';
+ let svg='<path d="M5 '+y(0)+'h290 M'+x(frame)+' 2V80" stroke="#849395" stroke-width="1"/>'+seq.map(line).join('');
+ for(let t=0;t<=20;t++){
+  svg+='<rect x="'+(x(t)-7)+'" width="14" height="82" fill="transparent"><title>'+t+' · '+num(seq[0][t])+' → '+num(seq[1][t])+'</title></rect>';
+ }
+ $('chart').innerHTML=svg;
+}
+function show(key){
+ current=keys.indexOf(key);
+ const group=Object.keys(groups).find(g=>groups[g].includes(key)), frames=groups[group];
+ const [title,id,az,size]=views[key], track=data[0].tracks[group], suffix=k=>k.replace(/^(leg[RL]|stepR?)/,'');
+ const frame=+(key.match(/\d+$/)||[10])[0];
+ $('groups').replaceChildren();$('frames').replaceChildren();
+ Object.entries(groups).forEach(([g,v])=>button('groups',g,g===group,()=>show(v.find(k=>k.endsWith('Side')&&data[0].tracks[g])||v[0])));
+ for(const k of frames)button('frames',track?phases[suffix(k)]:views[k][0],k===key,()=>show(k));
+ $('title').textContent=track?group+' · '+(frame===10?'пик':frame===9?'до пика':'возврат'):title;
+ $('note').textContent=notes[key]||(track?(key.includes('Back')?'Сравните высоту задней кромки и положение складки под хвостом.':key.includes('Front')?'Сравните центральную складку и натяжение на стороне опорной ноги.':'Проследите изгиб ткани от кисти до колена и наклон нижнего края.'):(key.startsWith('bind')?'Исходная стойка для сравнения объёма, длины и формы складок.':'Контроль процедурного перехода Idle → Ready → Idle.'));
+ $('camera').textContent=id+' · '+az+'° · поле '+Math.round(size*1000)+' мм';
+ $('count').textContent=(current+1)+' / '+keys.length;
+ $('stage').querySelectorAll('a').forEach((a,k)=>{
+  a.href='Views/'+(k?'3B':'3A')+'/'+key+'.webp';a.firstChild.src=a.href;a.firstChild.alt=(k?'3Б':'3А')+' · '+title;
+ });
+ $('values').innerHTML=Object.keys(data[0].values[key]).map(m=>'<tr><td>'+names[m]+'</td>'+data.map(v=>'<td>'+num(v.values[key][m])+'</td>').join('')+'</tr>').join('');
+ $('track').hidden=!track;
+ if(track){$('measure').onchange=()=>plot(group,frame);plot(group,frame)}
+}
+function move(step){show(keys[(current+step+keys.length)%keys.length])}
+function overlay(on){
+ $('stage').classList.toggle('wipe',on);$('split').hidden=!on;
+ $('pair').setAttribute('aria-pressed',!on);$('wipe').setAttribute('aria-pressed',on);
+}
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+$('pair').onclick=()=>overlay(false);$('wipe').onclick=()=>overlay(true);
+$('split').oninput=()=>$('stage').style.setProperty('--split',$('split').value+'%');
+document.onkeydown=e=>{
+ if(e.target===$('split')||e.target===$('measure'))return;
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}
+};
+$('split').oninput();overlay(innerWidth<=670);show('legRSide');
+</script></html>

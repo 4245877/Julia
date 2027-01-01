@@ -61,6 +61,26 @@ namespace
         const auto frame=binding.effectorFrame(t.effector,pose(control).globals);
         JULIA_CHECK(std::abs(glm::determinant(glm::mat3{frame})-1)<1e-5f);
         out << "affine_reflection_shear_nonuniform=PASS\n";
+
+        // Exercise an optional forearm axis even without the experimental FBX.
+        profile.joints[1].coordinates.push_back({"forearm_roll","distal",{0,-1,0},-1.2f,1.2f});
+        profile.effectors.push_back({EffectorId::LeftPalm,"palm",{"wrist","elbow"},
+            glm::translate(profile.joints[2].frameInBodyBind,glm::vec3{0,-.045f,0})});
+        BodyRigBinding rolling(profile,asset);
+        DirectBodyControl arm(rolling); arm.setEnabled(true);
+        arm.setCoordinate(JointId::LeftElbow,0,.65f);
+        arm.setCoordinate(JointId::LeftElbow,1,-.8f);
+        arm.setCoordinate(JointId::LeftWrist,0,.3f);
+        ReachTarget palm; palm.effector=EffectorId::LeftPalm;
+        const auto goal=rolling.effectorFrame(palm.effector,pose(arm).globals);
+        palm.position=glm::vec3{goal[3]}; palm.orientation=glm::quat_cast(glm::mat3{goal});
+        const auto hold=solveArmPosition(arm,palm,palm.position);
+        JULIA_CHECK(hold.reason==ReachReason::Reached && hold.iterations==0 && hold.coordinates[ForearmRollSlot]==-.8f);
+        arm.setCoordinate(JointId::LeftElbow,1,.3f);
+        palm.task=ReachTask::PositionAndOrientation;
+        const auto turn=solveArmPosition(arm,palm,palm.position);
+        JULIA_CHECK(turn.reason==ReachReason::Reached && turn.error<=palm.tolerance && turn.angularError<=palm.angularTolerance);
+        JULIA_CHECK(turn.coordinates[ForearmRollSlot]<-.7 && std::abs(turn.coordinates[0])<.01);
     }
     void reachable(const std::shared_ptr<const model::ModelAsset>& asset,const BodyProfile& profile,std::ostream& out)
     {

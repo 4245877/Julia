@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Julia · Сравнение Detailed 2А и 2Б</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:20px 3vw 32px;max-width:1650px;background:#f6f6f1;color:#1c323b;font:16px/1.4 'Segoe UI',sans-serif}
+header,nav,.line,.controls,.mode{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{padding-bottom:14px;border-bottom:1px solid #b6c9c6}
+h1{font-size:clamp(21px,2.5vw,32px);line-height:1.2;margin:0;letter-spacing:-.03em}
+small,.tag{font-size:13px;letter-spacing:.08em;font-weight:700;color:#126960}
+nav{margin:15px 0 8px;justify-content:space-between}
+button,select{font:inherit;font-weight:550;background:white;color:#114f4c;border:1px solid #acc2c0;border-radius:7px;padding:7px 11px;cursor:pointer;max-width:100%}
+button:hover,button.active{background:#10675d;border-color:#10675d;color:white}
+select{width:min(310px,62vw)}
+input{accent-color:#10675d;width:min(215px,40vw)}
+#stage{margin:12px auto 8px;display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:calc(141vh + 12px)}
+figure{margin:0;background:#e6ebea;position:relative;border-radius:9px;overflow:hidden}
+figure img{width:100%;aspect-ratio:1;display:block;object-fit:contain}
+figcaption{position:absolute;top:10px;left:11px;background:#183b45ed;border-radius:5px;padding:4px 10px;color:white;font-weight:650}
+figure+figure figcaption{background:#11685fee;right:11px;left:auto}
+#stage.wipe{display:block;position:relative;max-width:76vh}
+.wipe figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+.wipe:after{content:"";position:absolute;left:var(--split);top:0;bottom:0;border-left:2px solid #146e64;pointer-events:none}
+#picks{display:flex;gap:6px;overflow:auto;padding:4px 0}
+#picks button{white-space:nowrap;font-size:14px;padding:5px 10px}
+#note{margin:6px 0;color:#435c61}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin:12px 0}
+.stat{padding:7px 11px;border-left:2px solid #9bb8b5}
+.stat b{font-size:18px;font-variant-numeric:tabular-nums}
+.stat span{color:#10675d}
+.stat div,footer{font-size:14px;color:#425c62}
+a{color:#10675d}
+[hidden]{display:none!important}
+@media(max-width:650px){#stage{grid-template-columns:1fr}body{padding:12px}figcaption{font-size:14px}.controls{gap:4px}}
+</style>
+<header><div><small>JULIA　 /　 DETAILED</small><h1>Нейтраль и одежда</h1></div>
+<div class="tag">2А　→　2Б　 /　 61 КОСТЬ</div></header>
+<nav>
+<div class="controls"><button id="prev" aria-label="Предыдущий вид">←</button><select aria-label="Поза и ракурс" id="pose"></select><button id="next" aria-label="Следующий вид">→</button><span id="count"></span></div>
+<div class="mode"><button id="pair" class="active">Рядом</button><button id="wipe">Наложение</button><input id="split" type="range" min="0" max="100" value="50" aria-label="Граница между 2А и 2Б" hidden></div>
+</nav>
+<div id="picks"></div>
+<main id="stage">
+<figure><a target="_blank"><img alt="2А"></a><figcaption>2А</figcaption></figure>
+<figure><a target="_blank"><img alt="2Б"></a><figcaption>2Б</figcaption></figure>
+</main>
+<div class="line"><strong id="origin"></strong><small id="camera"></small></div>
+<div id="note"></div>
+<section id="metrics"></section>
+<footer>В каждой паре сначала показана 2А, затем 2Б. A50 считает треугольники с изменением площади более чем на 50% от собственной привязки в Julia.
+Остальные значения показывают число пересекающихся пар на сетке Blender без соседей с общими вершинами. Кожа включает кисти и шею. Для волос учтены задняя часть и две боковые пряди против кимоно.
+Стрелки на клавиатуре меняют ракурс. Нажатие на изображение открывает PNG. Для работы без сети сохраните папку Views рядом с этой страницей.</footer>
+<script>
+const views=__VIEWS__, metrics=__METRICS__;
+const by=id=>document.getElementById(id), pose=by('pose'), stage=by('stage'), split=by('split');
+const names={a50:'A50 · Julia',p23:'Кимоно / хакама',p43:'Ноги / хакама',p03:'Кожа / хакама',p02:'Кожа / кимоно',selfR:'Рукав R · самопересечения',selfL:'Рукав L · самопересечения',p33:'Хакама · самопересечения',hair:'Волосы / кимоно'};
+const notes={
+raw:'Без ключей правая лента 2Б уходит вверх. Отклонение от эталона более 100 мм у 3507 вершин тела в 2А и 12 811 в 2Б. Поза вне диапазона профиля.',
+bind:'Положение костей одинаковое. A50 в привязке всегда равен нулю. Сравните направление ленты, пряди и силуэт хвоста.',
+elbows:'Правый край 2А оказывается на 296 мм выше запястья. В 2Б он опускается на 298 мм ниже него. В пройме остаются складки.',
+roll:'Свободный край меньше следует за осевым поворотом, но правая лента всё ещё поднимается над запястьем.',
+forward:'В правой пройме выросло число сильно деформированных граней, в левой стало больше самопересечений.',
+lateral:'Сравните почти горизонтальную кромку справа. На левом рукаве самопересечений стало больше, особенно при промежуточном отведении.',
+author:'Кадр 3 восстанавливает скульптуру ключами только в Blender. Сравните с соседним видом без коррекции.',
+relaxed:'Статическая стойка отличается от процедурного Idle. У левого бока кимоно всё ещё пересекает хакама, а кисти задевают складки.',
+reverse:'Полотно по-прежнему частично вращается за предплечьем. Особенно заметны внутренние складки у манжет.',
+legL:'Сравните линию подола и центральную складку. Глубокий сгиб всё ещё читается на ткани.',
+legR:'У правого колена сохраняется S-образная складка. Нулевое число пересечений с ногой не означает свободное падение ткани.',
+look:'При повороте головы пряди всё ещё пересекают плечевой пояс.',
+reach:'Две цели поставлены для запястий. Ориентация ладоней здесь не проверяется.',
+step:'Левая стопа поднята на 40 мм и вынесена на 100 мм вперёд. Это отдельная поза шага.',
+stepR:'Правая стопа поднята на 40 мм и вынесена на 100 мм вперёд. Подол меньше сжимается, но число сильно растянутых треугольников выросло с 891 до 1022.'
+};
+for(const [key,title] of views)pose.add(new Option(title,key));
+let i=0;
+function show(n){
+ i=(n+views.length)%views.length;
+ const [key,title,id,az,size]=views[i], ref=typeof id==='number', test=ref?key:id;
+ pose.selectedIndex=i;
+ by('count').textContent=(i+1)+' / '+views.length;
+ by('origin').textContent=ref?'Blender · кадр '+id:'Julia · BodyInstance → Blender';
+ by('camera').textContent='АЗИМУТ '+az+'°　 /　 ПОЛЕ '+Math.round(size*1000)+' ММ';
+ by('note').textContent=notes[test]||'';
+ stage.querySelectorAll('a').forEach((a,k)=>{
+   const version=k?'B':'A';
+   a.href='Views/'+version+'/'+key+'.png';
+   a.firstChild.src=a.href;
+   a.firstChild.alt=(k?'2Б':'2А')+' · '+title;
+ });
+ by('metrics').replaceChildren();
+ if(metrics[test])for(const [m,label] of Object.entries(names)){
+   const v=metrics[test][m]; if(!v)continue;
+   const div=document.createElement('div');div.className='stat';
+   div.innerHTML='<div>'+label+'</div><b>'+v[0]+' → <span>'+v[1]+'</span></b>';
+   by('metrics').append(div);
+ }
+ for(const b of by('picks').children)b.classList.toggle('active',b.dataset.key===key);
+}
+for(const [key,title] of [['bind','Привязка'],['relaxed','Relaxed'],['idle','Idle'],['ready','Ready'],['rCuff','Манжета'],['elbows','Локти'],['roll','+60°'],['reverse','−60°'],['reach','IK'],['legL','Колено L'],['legR','Колено R'],['step','Шаг L'],['stepR','Шаг R'],['author','Авторская'],['raw','Без коррекции']]){
+ const b=document.createElement('button');b.dataset.key=key;b.textContent=title;
+ b.onclick=()=>show(views.findIndex(x=>x[0]===key));by('picks').append(b);
+}
+pose.onchange=()=>show(pose.selectedIndex);
+by('prev').onclick=()=>show(i-1);by('next').onclick=()=>show(i+1);
+function overlay(on){
+ stage.classList.toggle('wipe',on);split.hidden=!on;
+ by('pair').classList.toggle('active',!on);by('wipe').classList.toggle('active',on);
+}
+by('pair').onclick=()=>overlay(false);by('wipe').onclick=()=>overlay(true);
+split.oninput=()=>stage.style.setProperty('--split',split.value+'%');
+document.onkeydown=e=>{
+ if(e.target===pose||e.target===split)return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(i+(e.key==='ArrowRight'?1:-1))}
+};
+split.oninput();show(1);
+</script></html>
